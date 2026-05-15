@@ -1,0 +1,39 @@
+# Cloudflare credentials (sensitive)
+cloudflare/tunnel-token
+
+# Runtime files
+logs/
+run/
+
+# Database & raw data (large/binary files)
+app/data/db/
+app/data/raw/
+
+# Python virtual environment
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment variables
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db
