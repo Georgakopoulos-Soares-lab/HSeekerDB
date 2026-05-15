@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <defs>
+    <linearGradient id="ga" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#3730a3"/>
+    </linearGradient>
+    <linearGradient id="gb" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#818cf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+  <!-- Left strand -->
+  <path d="M10 2 C10 6,15 8,15 11 C15 14,10 17,10 20 C10 23,15 25,15 28 C15 30,12 31,10 31"
+        fill="none" stroke="url(#ga)" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- Right strand -->
+  <path d="M22 2 C22 4,17 6,17 9 C17 12,22 15,22 18 C22 21,17 23,17 26 C17 29,20 30,22 31"
+        fill="none" stroke="url(#gb)" stroke-width="2.8" stroke-linecap="round"/>
+  <!-- Base-pair rungs -->
+  <line x1="10" y1="5.5" x2="22" y2="4.5" stroke="#6366f1" stroke-width="1.8" stroke-linecap="round" opacity="0.9"/>
+  <line x1="14" y1="10"  x2="18" y2="9.5"  stroke="#818cf8" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
+  <line x1="10" y1="16"  x2="22" y2="16"   stroke="#4f46e5" stroke-width="2"   stroke-linecap="round"/>
+  <line x1="14" y1="22"  x2="18" y2="22"   stroke="#818cf8" stroke-width="1.8" stroke-linecap="round" opacity="0.75"/>
+  <line x1="10" y1="27"  x2="22" y2="28"   stroke="#6366f1" stroke-width="1.8" stroke-linecap="round" opacity="0.9"/>
+</svg>
