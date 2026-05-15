@@ -18,3 +18,14 @@ else
   echo "HDNAdb failed to start; see $LOGFILE" >&2
   exit 1
 fi
+
+# Frontend watcher
+FE_PIDFILE="$ROOT/run/frontend-watch.pid"
+FE_LOGFILE="$ROOT/logs/frontend-watch.log"
+if [[ -s "$FE_PIDFILE" ]] && kill -0 "$(cat "$FE_PIDFILE")" 2>/dev/null; then
+  echo "Frontend watcher already running: pid $(cat "$FE_PIDFILE")"
+else
+  nohup "$ROOT/watch-frontend.sh" >> "$FE_LOGFILE" 2>&1 &
+  echo $! > "$FE_PIDFILE"
+  echo "Frontend watcher started: pid $(cat "$FE_PIDFILE")"
+fi
