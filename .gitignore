@@ -5,9 +5,17 @@ cloudflare/tunnel-token
 logs/
 run/
 
-# Database & raw data (large/binary files)
+# Database & raw data (large/binary files) — NEVER commit (42GB+)
+data/
 app/data/db/
 app/data/raw/
+*.duckdb
+*.duckdb.wal
+assembly_summary_*.txt
+
+# Frontend build output (produced in CI/Docker)
+frontend/dist/
+frontend/node_modules/
 
 # Python virtual environment
 .venv/

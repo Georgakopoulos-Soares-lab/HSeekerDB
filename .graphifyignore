@@ -1,0 +1,23 @@
+# Build artifacts
+frontend/dist/
+frontend/node_modules/
+graphify-out/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Data (too large, gitignored)
+data/
+
+# Logs
+logs/
+
+# Misc
+.DS_Store
+*.duckdb
+*.duckdb.tmp
+*.duckdb.tmp.wal

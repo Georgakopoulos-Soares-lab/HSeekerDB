@@ -1,0 +1,13 @@
+# Runtime (serving) dependencies — pinned to the versions the database was
+# built and verified against. Pipeline-only deps (httpx, typer) are NOT here;
+# the pipeline runs offline, not in the deployed container.
+#
+# CRITICAL: duckdb is pinned to 0.10.3 — the exact version that WROTE the
+# hdnadb_extractions.duckdb storage file. A newer duckdb may refuse to open it
+# (storage-format incompatibility). Do not bump without re-verifying the file opens.
+duckdb==0.10.3
+fastapi==0.136.1
+uvicorn[standard]==0.46.0
+pydantic==2.13.3
+pydantic-settings==2.14.0
+python-dotenv==1.2.2
