@@ -12,29 +12,25 @@ PORT="${PORT:-8000}"
 mkdir -p "$(dirname "$DB_PATH")"
 
 if [ ! -f "$DB_PATH" ]; then
-  if [ -z "${DB_DOWNLOAD_URL:-}" ]; then
-    echo "FATAL: $DB_PATH not found and DB_DOWNLOAD_URL is not set." >&2
-    echo "       Set DB_DOWNLOAD_URL to the object-storage URL of the .duckdb (or .duckdb.gz)." >&2
-    exit 1
+  if [ -n "${DB_DOWNLOAD_URL:-}" ]; then
+    echo "[entrypoint] DB missing — downloading from DB_DOWNLOAD_URL ..."
+    case "$DB_DOWNLOAD_URL" in
+      *.gz)
+        curl -fSL --retry 5 --retry-delay 10 -o "$DB_PATH.gz.partial" "$DB_DOWNLOAD_URL"
+        mv "$DB_PATH.gz.partial" "$DB_PATH.gz"
+        echo "[entrypoint] decompressing ..."
+        gunzip -f "$DB_PATH.gz"
+        ;;
+      *)
+        curl -fSL --retry 5 --retry-delay 10 -o "$DB_PATH.partial" "$DB_DOWNLOAD_URL"
+        mv "$DB_PATH.partial" "$DB_PATH"
+        ;;
+    esac
+    echo "[entrypoint] DB ready: $DB_PATH ($(du -h "$DB_PATH" | cut -f1))"
+  else
+    echo "[entrypoint] WARNING: $DB_PATH not found and DB_DOWNLOAD_URL not set." >&2
+    echo "[entrypoint] API will start but DB queries will fail until the file is present." >&2
   fi
-
-  echo "[entrypoint] DB missing — downloading from DB_DOWNLOAD_URL ..."
-  case "$DB_DOWNLOAD_URL" in
-    *.gz)
-      # Stream-decompress to avoid holding both the .gz and the raw file? No —
-      # write .gz then gunzip so a partial/interrupted download is never mistaken
-      # for a complete DB. Volume must fit (gz + raw) transiently.
-      curl -fSL --retry 5 --retry-delay 10 -o "$DB_PATH.gz.partial" "$DB_DOWNLOAD_URL"
-      mv "$DB_PATH.gz.partial" "$DB_PATH.gz"
-      echo "[entrypoint] decompressing ..."
-      gunzip -f "$DB_PATH.gz"   # produces $DB_PATH, removes the .gz
-      ;;
-    *)
-      curl -fSL --retry 5 --retry-delay 10 -o "$DB_PATH.partial" "$DB_DOWNLOAD_URL"
-      mv "$DB_PATH.partial" "$DB_PATH"
-      ;;
-  esac
-  echo "[entrypoint] DB ready: $DB_PATH ($(du -h "$DB_PATH" | cut -f1))"
 else
   echo "[entrypoint] Reusing existing DB at $DB_PATH ($(du -h "$DB_PATH" | cut -f1))"
 fi
