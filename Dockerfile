@@ -28,7 +28,7 @@ FROM python:3.11-slim-bookworm AS runtime
 
 # curl: download the DB at boot. ca-certificates: TLS. gzip: optional .gz DBs.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates gzip \
+ && apt-get install -y --no-install-recommends curl ca-certificates gzip rsync \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
