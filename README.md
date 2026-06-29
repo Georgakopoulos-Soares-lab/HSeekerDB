@@ -1,129 +1,229 @@
-# HDNAdb
+<div align="center">
 
-Genomic database and web explorer for **H-DNA (triplex DNA) mirror-repeat sites**.
+# 🧬 HSeekerDB
 
-- **89 M** genomic sites across **144 K** assemblies (NCBI GCA format)
-- Pre-computed density windows (1 kb / 100 kb / 1 Mb) across 52 M rows
-- Full-text motif search with per-field filters, sequence logo, density heatmaps
+### A database of H-DNA sequences across organismal genomes
 
-Live: **[hdnadb.com](https://hdnadb.com)**
+[![Live](https://img.shields.io/badge/web-hdnadb.com-4f46e5)](https://hdnadb.com)
+[![API Docs](https://img.shields.io/badge/API-OpenAPI%20%2F%20Swagger-22c55e)](https://hdnadb.com/docs)
+[![License](https://img.shields.io/badge/data-CC%20BY--SA%204.0-f59e0b)](https://creativecommons.org/licenses/by-sa/4.0/)
+[![HSeeker](https://img.shields.io/badge/engine-HSeeker-ef4444)](https://github.com/Georgakopoulos-Soares-lab/HSeeker)
 
-## Stack
+**Genome-scale discovery and comparative analysis of H-DNA–forming mirror repeats — across the entire tree of life.**
 
-| Layer | Tech |
-|---|---|
-| Storage | DuckDB 0.10.3 (`~42 GB` file, gitignored) |
-| Backend | FastAPI + uvicorn, Python 3.11 |
-| Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Query v5, Recharts, D3 |
-| Deployment | Docker → Railway (Cloudflare tunnel for local prod) |
+[Explore the database »](https://hdnadb.com) · [API reference »](https://hdnadb.com/docs) · [Examples »](examples/)
 
-## Quick start (dev)
+</div>
+
+---
+
+## What is HSeekerDB?
+
+**H-DNA** (intramolecular triplex DNA) is a non-B DNA structure that forms when a
+homopurine/homopyrimidine **mirror repeat** folds back and pairs into the major groove
+of the adjacent duplex via Hoogsteen bonds. H-DNA is implicated in transcription,
+replication, DNA repair, genome instability, and human disease.
+
+HSeekerDB is the first resource to **identify, annotate, and compare** putative
+H-DNA–forming loci genome-wide, at scale, with a consistent algorithm applied across
+organisms from every domain of life.
+
+| | |
+|---|---:|
+| **Mirror-repeat sites** | 1,082,810,878 |
+| **Perfect repeats** (100% mirror identity) | 554,305 |
+| **Genome assemblies** (NCBI GCA/GCF) | 163,364 |
+| **Unique sequences** (chromosomes/scaffolds) | 266,335 |
+| **Domains of life** | Bacteria · Viruses · Eukaryota · Archaea |
+
+> HSeekerDB transforms H-DNA prediction from a custom computational task into a
+> standardized, searchable, programmatically accessible resource.
+
+---
+
+## The HSeeker ecosystem
+
+HSeekerDB is part of a family of tools for H-DNA discovery built by the
+[Georgakopoulos-Soares Lab](https://www.georgakopoulos-soares-lab.com/):
+
+| Resource | What it is | Link |
+|---|---|---|
+| 🌐 **HSeekerDB** (this repo) | Web app + REST API over the precomputed genome-wide H-DNA database | [hdnadb.com](https://hdnadb.com) · [repo](https://github.com/Georgakopoulos-Soares-lab/HSeekerDB) |
+| 🔬 **HSeeker** (web app) | Interactive H-DNA detection on your own sequences | [hseeker-production.up.railway.app](https://hseeker-production.up.railway.app/) |
+| 🧰 **HSeeker** (engine) | The H-DNA / mirror-repeat detection algorithm | [github.com/…/HSeeker](https://github.com/Georgakopoulos-Soares-lab/HSeeker) |
+| 🐍 **`hseeker`** (PyPI) | `pip install hseeker` — run detection in Python | [pypi.org/project/hseeker](https://pypi.org/project/hseeker/) |
+
+```bash
+# Detect H-DNA in your own FASTA with the HSeeker package:
+pip install hseeker
+```
+
+---
+
+## Features
+
+- **Genome-scale discovery** — query any of 163K assemblies for mirror-repeat loci with
+  sequence-level features: arm architecture, motif length, spacer, and GA/CT composition.
+- **Comparative analysis** — distributions across organisms, taxonomic groups, and
+  assemblies, with a drill-down taxonomic treemap (domain → genus).
+- **Three triplex-scoring engines** — re-score any result set on demand with
+  **HSeeker**, **Triplexator**, and the Bioconductor **triplex** package for cross-tool validation.
+- **Documented REST API** — OpenAPI/Swagger at [`/docs`](https://hdnadb.com/docs),
+  cursor pagination, and streaming bulk export (TSV/BED/BED6/FASTA/GFF3, optional gzip).
+- **FAIR** — NCBI cross-references (Assembly, RefSeq, BioProject, BioSample, Taxonomy),
+  per-domain bulk downloads, and CC BY-SA 4.0 licensing.
+
+---
+
+## API quick reference
+
+Base URL: **`https://hdnadb.com/api/v1`** · Interactive docs: **[`/docs`](https://hdnadb.com/docs)**
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/stats/global` | Dataset-wide counts and means |
+| GET | `/stats/coverage` | Per-domain assemblies / sites / perfect / mean arm length |
+| GET | `/assemblies/` | List + search assemblies; filter by `domain…species` |
+| GET | `/assemblies/autocomplete?q=` | Typeahead (accession or organism) |
+| GET | `/assemblies/{accession}` | Full metadata + H-DNA stats + NCBI cross-refs |
+| GET | `/assemblies/taxonomy/tree` | Nested domain→genus tree (treemap) |
+| GET | `/regions/?assembly=` | Paginated sites (cursor) with 12+ filters |
+| GET | `/regions/{id}` | A single site by id |
+| GET | `/sequences/search-motif` | Per-field motif search (contains/starts/ends/regex + NOT) |
+| GET | `/sequences/motif-frequency` | Top arm motifs by frequency |
+| POST | `/search/advanced` | Multi-field search (JSON body) |
+| POST | `/search/export` | Streaming export (TSV/BED/BED6/FASTA/GFF3, `gz=true`) |
+| GET | `/scoring/tools` | Available triplex-scoring engines |
+| POST | `/scoring/annotate` | Re-score a set of sites with one engine |
+| GET | `/health` | Liveness probe |
+
+### Try it (curl)
+
+```bash
+# Dataset-wide stats
+curl https://hdnadb.com/api/v1/stats/global
+
+# Per-domain coverage table
+curl https://hdnadb.com/api/v1/stats/coverage
+
+# First 5 Bacteria assemblies by site count
+curl "https://hdnadb.com/api/v1/assemblies/?domain=Bacteria&limit=5"
+
+# H-DNA sites in a mouse assembly, perfect repeats only, arm length ≥ 20
+curl "https://hdnadb.com/api/v1/regions/?assembly=GCA_050437135.1&is_perfect=true&min_arm=20&limit=10"
+
+# Stream a gzipped BED of every Archaea site
+curl -X POST "https://hdnadb.com/api/v1/search/export?fmt=bed&gz=true" \
+  -H "Content-Type: application/json" \
+  -d '{"taxonomy":[{"rank":"domain","value":"Archaea","negate":false}]}' \
+  -o archaea_hdna.bed.gz
+```
+
+More runnable examples — including a paginated Python client and a full export
+workflow — live in **[`examples/`](examples/)**.
+
+---
+
+## Quick start (development)
 
 ```bash
 # 1. Python env
 conda env create -f environment.yml && conda activate hdnadb
 # or: python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 
-# 2. Place the DB
-# data/db/hdnadb_extractions.duckdb  (gitignored, ~42 GB)
+# 2. Place the DB at data/db/hdnadb_extractions.duckdb  (gitignored, ~42 GB)
 
 # 3. Backend  (port 8000)
 uvicorn backend.main:app --reload
 
-# 4. Frontend dev server  (port 5173, proxies /api → 8000)
+# 4. Frontend  (port 5173, proxies /api → 8000)
 cd frontend && npm install && npm run dev
 ```
 
-Copy `.env.example` → `.env` and set `DUCKDB_PATH`:
-```
+`.env` (copy from `.env.example`):
+
+```ini
 DUCKDB_PATH=data/db/hdnadb_extractions.duckdb
 NCBI_API_KEY=...   # pipeline only
 NCBI_EMAIL=...     # pipeline only
 ```
 
-## Tests
+Tests: `pytest` (from repo root) — 100 tests.
 
-```bash
-pytest              # from repo root
-pytest tests/test_api.py -v
-```
+---
+
+## Tech stack
+
+| Layer | Tech |
+|---|---|
+| Storage | DuckDB 0.10.3 (~42 GB OLAP file, gitignored) |
+| Backend | FastAPI + uvicorn, Python 3.11 |
+| Frontend | React 19 · TypeScript · Vite · Tailwind CSS v4 · TanStack Query v5 · Recharts · D3 |
+| Scoring | HSeeker (PyPI) · Triplexator (C++) · Bioconductor `triplex` (R) |
+| Deploy | Docker → Railway (volume-mounted DB downloaded at boot) |
+
+---
 
 ## Database schema
 
-See [`pipeline/schema.sql`](pipeline/schema.sql) for canonical DDL.
+Canonical DDL: [`pipeline/schema.sql`](pipeline/schema.sql).
 
 | Table | Rows | Notes |
-|---|---|---|
-| `hdna_sites` | 89 M | Core sites — `start`/`end` are reserved words, always double-quoted |
-| `assemblies` | 144 K | NCBI assembly metadata stub |
-| `assembly_metadata` | 144 K | Full metadata (organism, level, N50, …) |
-| `hdna_density_windows` | 52 M | Pre-aggregated windows (1 k / 100 k / 1 M bp) |
-| `chromosomes` | sparse | Per-assembly chromosome names (UCSC/Ensembl) |
+|---|---:|---|
+| `hdna_sites` | 1.08 B | Core sites. `start`/`end` are DuckDB reserved words → always double-quote |
+| `assembly_metadata` | 163 K | NCBI metadata + 8 taxonomic ranks (domain→species) |
+| `assembly_stats_cache` | 163 K | Per-assembly site/perfect counts (instant aggregates) |
+| `global_stats_cache` | 1 | Precomputed dataset-wide aggregates |
 
-Key SQL rules:
-- `"start"` and `"end"` must be double-quoted (DuckDB reserved words)
-- Cursor-based pagination only — never `OFFSET` on 89 M rows
-- `ORDER BY id LIMIT N` forces full materialize (84 s); omit `ORDER BY` for streaming (0.03 s)
-- All DB access via `query_ctx()` in `backend/db.py` (thread-local read-only connections)
+Each site: `left_arm` / `right_arm`, optional `spacer_sequence`, `full_sequence`,
+`arm_length` / `total_length`, base composition `ga_pct` / `ct_pct` (0–100),
+`mirror_identity` (90–100), and `is_perfect` (100%-identity flag).
 
-## API
+**SQL rules:** quote `"start"`/`"end"`; use cursor pagination (`WHERE id > ? LIMIT N`),
+never `OFFSET` on a billion rows; omit `ORDER BY` on full scans (streaming is ~1000× faster);
+all DB access through `query_ctx()` (thread-local, read-only).
 
-All endpoints prefixed `/api/v1/`. See [`CLAUDE.md`](CLAUDE.md#api-endpoints-all-prefixed-apiv1) for full reference.
+---
 
-Key endpoints:
+## Deployment
 
-| Method | Path | Description |
-|---|---|---|
-| GET | `/assemblies/` | List + search assemblies |
-| GET | `/assemblies/autocomplete` | Typeahead (accession or organism name) |
-| GET | `/assemblies/{accession}` | Full metadata + H-DNA stats |
-| GET | `/regions/` | Paginated sites with 12+ filter params |
-| GET | `/regions/density/windows` | Density windows |
-| POST | `/search/advanced` | Multi-field search |
-| POST | `/search/export` | Streaming export (TSV/BED/BED6/FASTA/GFF3, optional gzip) |
-| GET | `/sequences/search-motif` | Per-field motif search (contains/starts/ends/regex + NOT) |
-| GET | `/stats/global` | Global counts, H-DNA prevalence |
-| GET | `/health` | `{"status":"ok"}` |
+Production runs on Railway via the multi-stage [`Dockerfile`](Dockerfile); the 42 GB
+DuckDB file is **not** in the image — [`entrypoint.sh`](entrypoint.sh) downloads it onto a
+mounted volume on first boot, then runs the taxonomy migration in the background while
+uvicorn serves immediately. Full runbook: **[`DEPLOY.md`](DEPLOY.md)**.
 
-## Pipeline
+> **DuckDB version lock:** `requirements.txt` pins `duckdb==0.10.3` — do not bump without
+> verifying the DB file still opens.
 
-Runs once to build the database. Requires the raw TSV (12 GB, gitignored).
-
-```bash
-python -m pipeline.ingest                # TSV → DuckDB  (~4–8 min)
-python -m pipeline.enrich_assemblies     # NCBI metadata v2
-python -m pipeline.enrich_metadata       # extended metadata (old DB + NCBI)
-python -m pipeline.enrich_metadata_ena   # ENA fallback (phage/microbial)
-```
-
-## Deployment (Railway)
-
-See **[`DEPLOY.md`](DEPLOY.md)** for the full runbook.
-
-Short version:
-1. Upload `hdnadb_extractions.duckdb` to object storage (R2/S3/B2)
-2. `railway up` — Docker image builds (368 MB, DB not included)
-3. Add Railway Volume at `/data` (≥ 50 GB)
-4. Set `DB_DOWNLOAD_URL` env var → entrypoint downloads DB on first boot
-
-> **DuckDB version lock:** `requirements.txt` pins `duckdb==0.10.3`. Do not bump without verifying the DB file still opens read-only.
+---
 
 ## Project structure
 
 ```
-backend/          FastAPI app (routers/, models/, db.py, config.py)
-frontend/         Vite + React SPA (src/components/, src/api/)
-pipeline/         DuckDB ingest + NCBI/ENA enrichment scripts
-tests/            pytest suite
-data/             gitignored — raw TSV + DuckDB file live here
-Dockerfile        Multi-stage production image
-entrypoint.sh     Boot: download DB if absent → uvicorn
-railway.json      Railway build + deploy config
-DEPLOY.md         Full deployment guide
-CLAUDE.md         Codebase reference for AI-assisted development
+backend/        FastAPI app (routers/, models/, scoring/, db.py, config.py)
+frontend/       Vite + React SPA (src/components/, src/api/)
+pipeline/       DuckDB ingest + NCBI/ENA enrichment + migrations/
+examples/       Runnable API usage examples (curl + Python)
+tests/          pytest suite (100 tests)
+Dockerfile      Multi-stage production image
+entrypoint.sh   Boot: download DB + background migration → uvicorn
+DEPLOY.md       Deployment runbook   ·   CLAUDE.md  AI-assist codebase reference
 ```
+
+---
+
+## Citation
+
+If you use HSeekerDB in your research, please cite:
+
+> Georgakopoulos-Soares Lab, University of Texas at Austin (2026).
+> *HSeekerDB — a database of H-DNA sequences across organismal genomes.*
+
+---
 
 ## License
 
-Data: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — NCBI/INSDC sources.  
-Code: MIT.
+- **Data & content:** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (NCBI/INSDC sources)
+- **Code:** MIT
+
+Developed and maintained by the [Georgakopoulos-Soares Lab](https://www.georgakopoulos-soares-lab.com/).

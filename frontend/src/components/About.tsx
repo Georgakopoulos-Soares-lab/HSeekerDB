@@ -237,6 +237,75 @@ export default function About() {
         </p>
       </section>
 
+      {/* Programmatic access */}
+      <section>
+        <div className="flex items-center gap-2 mb-3">
+          <Database size={18} className="text-indigo-500" />
+          <h3 className="text-lg font-semibold text-gray-800">Programmatic access</h3>
+        </div>
+        <p className="text-sm leading-relaxed mb-3">
+          Everything in HSeekerDB is available through a documented REST API with
+          cursor pagination and streaming bulk export. Browse the interactive{' '}
+          <a href="/docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline inline-flex items-center gap-1">
+            OpenAPI / Swagger docs <ExternalLink size={12} />
+          </a>{' '}
+          or copy a request to get started:
+        </p>
+        <pre className="bg-gray-900 text-gray-100 text-xs rounded-xl p-4 overflow-x-auto">
+{`# Per-domain coverage
+curl https://hdnadb.com/api/v1/stats/coverage
+
+# Perfect repeats (arm ≥ 20 bp) in a mouse assembly
+curl "https://hdnadb.com/api/v1/regions/?assembly=GCA_050437135.1&is_perfect=true&min_arm=20"
+
+# Stream a gzipped BED of every Archaea site
+curl -X POST "https://hdnadb.com/api/v1/search/export?fmt=bed&gz=true" \\
+  -H "Content-Type: application/json" \\
+  -d '{"taxonomy":[{"rank":"domain","value":"Archaea","negate":false}]}'`}
+        </pre>
+        <p className="text-xs text-gray-400 mt-2">
+          More examples (curl, Python client, and a reproducible notebook) are in the{' '}
+          <a href="https://github.com/Georgakopoulos-Soares-lab/HSeekerDB/tree/main/examples" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline inline-flex items-center gap-1">
+            examples/ folder <ExternalLink size={11} />
+          </a>.
+        </p>
+      </section>
+
+      {/* HSeeker ecosystem */}
+      <section>
+        <div className="flex items-center gap-2 mb-3">
+          <Sparkles size={18} className="text-indigo-500" />
+          <h3 className="text-lg font-semibold text-gray-800">The HSeeker ecosystem</h3>
+        </div>
+        <p className="text-sm leading-relaxed mb-4">
+          HSeekerDB is part of a family of tools for H-DNA discovery. Detect H-DNA in your
+          own sequences with the HSeeker web app or Python package, or explore the source.
+        </p>
+        <div className="grid sm:grid-cols-2 gap-3">
+          {[
+            { title: 'HSeeker — web app', desc: 'Interactive H-DNA detection on your own sequences', href: 'https://hseeker-production.up.railway.app/' },
+            { title: 'hseeker — Python package', desc: 'pip install hseeker — run detection in code', href: 'https://pypi.org/project/hseeker/' },
+            { title: 'HSeeker — GitHub', desc: 'The H-DNA / mirror-repeat detection engine', href: 'https://github.com/Georgakopoulos-Soares-lab/HSeeker' },
+            { title: 'HSeekerDB — GitHub', desc: 'This database, web app, and REST API', href: 'https://github.com/Georgakopoulos-Soares-lab/HSeekerDB' },
+          ].map((l) => (
+            <a
+              key={l.href}
+              href={l.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-start gap-2 rounded-xl border border-indigo-100 bg-white px-4 py-3 hover:border-indigo-300 hover:bg-indigo-50/40 transition-colors"
+            >
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-indigo-700 inline-flex items-center gap-1">
+                  {l.title} <ExternalLink size={12} className="opacity-60 group-hover:opacity-100" />
+                </div>
+                <div className="text-xs text-gray-500 mt-0.5">{l.desc}</div>
+              </div>
+            </a>
+          ))}
+        </div>
+      </section>
+
       {/* Team */}
       <section>
         <div className="flex items-center gap-2 mb-3">
