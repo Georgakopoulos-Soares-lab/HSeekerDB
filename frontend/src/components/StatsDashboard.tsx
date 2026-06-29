@@ -107,13 +107,18 @@ export default function StatsDashboard() {
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
               <XAxis
                 dataKey="arm_length"
+                type="number"
+                scale="log"
+                domain={['auto', 'auto']}
                 tick={{ fontSize: 10 }}
                 label={{ value: 'Arm length (bp)', position: 'insideBottom', offset: -12, fontSize: 11 }}
               />
               <YAxis
+                scale="log"
+                domain={[1, 'auto']}
                 tick={{ fontSize: 10 }}
                 width={52}
-                tickFormatter={(v) => v >= 1e6 ? `${(v/1e6).toFixed(1)}M` : v >= 1000 ? `${(v/1000).toFixed(0)}k` : v}
+                tickFormatter={(v) => v >= 1e6 ? `${(v/1e6).toFixed(1)}M` : v >= 1000 ? `${(v/1000).toFixed(0)}k` : String(v)}
               />
               <Tooltip
                 formatter={(v: unknown, name: unknown) => [typeof v === 'number' ? v.toLocaleString() : String(v), String(name ?? '')]}

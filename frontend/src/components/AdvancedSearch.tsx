@@ -450,13 +450,13 @@ export default function AdvancedSearch() {
           </Field>
         </Section>
 
-        {/* Exclude (NOT) filters — collapsible, rose accent so include vs exclude is obvious */}
-        <details className="group rounded-lg border border-rose-100 bg-rose-50/30">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-rose-500/80 select-none">
+        {/* Exclude (NOT) filters — collapsible */}
+        <details className="group rounded-lg border border-gray-200 bg-gray-50/30">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-gray-500 select-none">
             <ChevronDown size={14} className="transition-transform group-open:rotate-180" />
             Exclude (NOT)
             {(assemblyAccsNot.length + seqIdsNot.length) > 0 && (
-              <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-medium text-rose-600">
+              <span className="rounded-full bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
                 {assemblyAccsNot.length + seqIdsNot.length} active
               </span>
             )}
@@ -467,7 +467,7 @@ export default function AdvancedSearch() {
                 values={assemblyAccsNot}
                 onChange={setAssemblyAccsNot}
                 placeholder="e.g. GCF_000007185.1 ↵"
-                accent="rose"
+                accent="indigo"
                 suggestions={asmSuggestions(asmExcAuto.data)}
                 onDraftChange={setAsmExcDraft}
               />
@@ -477,7 +477,7 @@ export default function AdvancedSearch() {
                 values={seqIdsNot}
                 onChange={setSeqIdsNot}
                 placeholder="e.g. NC_003551.1 ↵"
-                accent="rose"
+                accent="indigo"
                 suggestions={chrSuggestions(chrExcAuto.data)}
                 onDraftChange={setChrExcDraft}
               />

@@ -510,7 +510,7 @@ export default function AssemblyProfile() {
                       </td>
                       <td className="px-4 py-2">
                         {a.organism_name
-                          ? <span className="text-gray-800">{a.organism_name}</span>
+                          ? <span className="text-gray-800 italic">{a.organism_name}</span>
                           : <span className="inline-flex items-center gap-1 text-xs text-amber-600 bg-amber-50 rounded-full px-2 py-0.5">Pending</span>
                         }
                       </td>
