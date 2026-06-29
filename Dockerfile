@@ -71,11 +71,13 @@ FROM python:3.11-slim-bookworm AS runtime
 # System deps:
 #   curl/ca-certificates/gzip/rsync — DB download at boot
 #   r-base + r-base-dev + build-essential — run/compile the Bioconductor triplex pkg
+#   libcurl4-openssl-dev — curl-config for R RCurl (→ GenomeInfoDb/Biostrings/triplex)
 #   libboost-iostreams-dev — runtime shared lib for the triplexator binary
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       curl ca-certificates gzip rsync \
       r-base r-base-dev build-essential \
+      libcurl4-openssl-dev \
       libboost-iostreams-dev zlib1g \
  && rm -rf /var/lib/apt/lists/*
 
