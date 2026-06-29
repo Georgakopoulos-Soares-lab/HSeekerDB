@@ -48,6 +48,13 @@ RUN sed -i \
 RUN sed -i \
  's|inline bool operator() (TPos const &a, TPos const &b) {|inline bool operator() (TPos const \&a, TPos const \&b) const {|' \
  src/seqan/index/repeat_base.h
+# Patch 3 — qualify unguarded empty() calls. SeqAn (~2013) calls empty(finder.hits)
+# unqualified; on GCC 12 / C++17 this is ambiguous with std::empty() (find_index_qgrams.h:491
+# + 4 sibling copies in find_pigeonhole.h/find_swift.h). Qualify to seqan::empty.
+RUN sed -i 's|!empty(finder.hits)|!seqan::empty(finder.hits)|g' \
+      src/find_index_qgrams.h \
+      src/seqan/index/find_pigeonhole.h \
+      src/seqan/index/find_swift.h
 
 RUN mkdir -p build/Release && cd build/Release \
  && cmake ../.. \
