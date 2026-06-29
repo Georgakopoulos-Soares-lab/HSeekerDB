@@ -6,7 +6,8 @@ logs/
 run/
 
 # Database & raw data (large/binary files) — NEVER commit (42GB+)
-data/
+# Anchored to repo root — must NOT match source dirs like frontend/src/data/.
+/data/
 app/data/db/
 app/data/raw/
 *.duckdb

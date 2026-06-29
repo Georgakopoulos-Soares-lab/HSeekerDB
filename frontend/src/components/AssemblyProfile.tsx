@@ -1,5 +1,5 @@
 // src/components/AssemblyProfile.tsx — F5: Per-Assembly Profile
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
