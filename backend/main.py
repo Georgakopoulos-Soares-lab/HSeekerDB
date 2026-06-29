@@ -25,7 +25,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from backend.config import settings
-from backend.routers import regions, assemblies, stats, sequences, search
+from backend.routers import regions, assemblies, stats, sequences, search, scoring
 
 app = FastAPI(
     title="HDNAdb API",
@@ -57,6 +57,7 @@ app.include_router(assemblies.router, prefix="/api/v1/assemblies")
 app.include_router(stats.router,      prefix="/api/v1/stats")
 app.include_router(sequences.router,  prefix="/api/v1/sequences")
 app.include_router(search.router,     prefix="/api/v1/search")
+app.include_router(scoring.router,    prefix="/api/v1/scoring")
 
 
 @app.get("/health", tags=["health"])

@@ -3,41 +3,17 @@ import { useState, useCallback, useEffect, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
-import { fetchAssemblies, fetchAssembly, fetchChromosomeSummary, fetchRegions, fetchDensityWindows } from '../api/queries'
+import { fetchAssemblies, fetchAssembly, fetchChromosomeSummary, fetchRegions } from '../api/queries'
 import type { AssemblyListItem, AssemblyMetadata } from '../api/types'
 import Combobox from './Combobox'
+import TaxonomyExplorer, { type TaxFilters } from './TaxonomyExplorer'
 import FilterBar from './FilterBar'
 import type { FilterConfig, FilterState } from './FilterBar'
 import { PAGE_SIZES } from './ResultsToolbar'
+import { useSequenceScoring } from './scoring/useSequenceScoring'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  AreaChart, Area, ReferenceLine,
 } from 'recharts'
-
-function colorForDensity(density: number, maxDensity: number): string {
-  if (maxDensity === 0) return '#f3f4f6'
-  const t = Math.min(density / maxDensity, 1)
-  const r = Math.round(99 + (239 - 99) * t)
-  const g = Math.round(102 - (102 - 68) * t)
-  const b = Math.round(241 - (241 - 68) * t)
-  return `rgb(${r},${g},${b})`
-}
-
-// Density windows are unavailable for the current dataset (the endpoint returns []),
-// but the heatmap/Manhattan UI is kept and typed for when the data returns.
-interface DensityWindow {
-  window_start: number
-  window_end: number
-  total_sites: number
-  perfect_sites: number
-  density: number
-}
-
-const WINDOW_SIZES = [
-  { label: '1 kb', value: 1000 },
-  { label: '100 kb', value: 100000 },
-  { label: '1 Mb', value: 1000000 },
-]
 
 // Prepopulated example organism searches — one click runs the search.
 const SEARCH_EXAMPLES = ['Homo sapiens', 'Mus musculus', 'Arabidopsis', 'Saccharomyces']
@@ -158,17 +134,16 @@ export default function AssemblyProfile() {
   const [selected, setSelected] = useState<string>('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [debounceTimer, setDebounceTimer] = useState<ReturnType<typeof setTimeout> | null>(null)
+  const [listTab, setListTab] = useState<'browse' | 'taxonomy'>('browse')
   const [viewMode, setViewMode] = useState<'table' | 'chart'>('table')
   const [sortBy, setSortBy] = useState<'total_sites' | 'perfect_sites'>('total_sites')
   const [cursor, setCursor] = useState<number | undefined>()
   const [history, setHistory] = useState<number[]>([])
   const [sitesPageSize, setSitesPageSize] = useState(50)
-  const [detailTab, setDetailTab] = useState<'metadata' | 'sequences' | 'density'>('metadata')
-  const [densityChromosome, setDensityChromosome] = useState('')
-  const [windowSize, setWindowSize] = useState(100000)
-  const [densityView, setDensityView] = useState<'heatmap' | 'manhattan'>('heatmap')
+  const [detailTab, setDetailTab] = useState<'metadata' | 'sequences'>('metadata')
 
   const [filters, setFilters] = useState<FilterState>({})
+  const [taxFilters, setTaxFilters] = useState<TaxFilters>({})
 
   const handleSearchChange = useCallback((val: string) => {
     if (debounceTimer) clearTimeout(debounceTimer)
@@ -182,8 +157,8 @@ export default function AssemblyProfile() {
   }, [debounceTimer])
 
   const { data: assemblies, isLoading, isFetching: isFetchingAssemblies } = useQuery({
-    queryKey: ['assemblies', debouncedSearch],
-    queryFn: () => fetchAssemblies(debouncedSearch, 200),
+    queryKey: ['assemblies', debouncedSearch, taxFilters],
+    queryFn: () => fetchAssemblies(debouncedSearch, 200, 0, taxFilters),
   })
 
   // Distinct assembly levels that actually exist in the DB — drives the chart legend.
@@ -317,21 +292,9 @@ export default function AssemblyProfile() {
     enabled: !!selected,
   })
 
-  const { data: windows, isLoading: isLoadingWindows } = useQuery({
-    queryKey: ['densityWindows', selected, densityChromosome, windowSize],
-    queryFn: () =>
-      fetchDensityWindows({ assembly: selected, seq_id: densityChromosome || undefined, window_size: windowSize }) as Promise<DensityWindow[]>,
-    enabled: !!selected && !!densityChromosome,
-  })
+  const scoring = useSequenceScoring(regions?.items ?? [])
+  const activeTaxCount = Object.values(taxFilters).filter(Boolean).length
 
-  // Auto-select first chromosome when entering density tab
-  useEffect(() => {
-    if (detailTab === 'density' && chrSummary && chrSummary.length > 0 && !densityChromosome) {
-      setDensityChromosome(chrSummary[0].seq_id)
-    }
-  }, [detailTab, chrSummary, densityChromosome])
-
-  const maxDensity = windows && windows.length > 0 ? Math.max(...windows.map((w) => w.density)) : 1
 
   const handleNextSites = () => {
     if (regions?.next_cursor) {
@@ -420,6 +383,13 @@ export default function AssemblyProfile() {
       { label: 'Perfect Sites', rawValue: metadata.perfect_sites, value: formatInt(metadata.perfect_sites) },
       { label: 'Chromosomes (with sites)', rawValue: metadata.unique_chromosomes, value: formatInt(metadata.unique_chromosomes) },
       { label: 'Metadata Fetched', rawValue: metadata.fetched_at, value: formatDate(metadata.fetched_at) },
+      {
+        label: 'Taxonomic Lineage',
+        rawValue: metadata.domain ?? metadata.species,
+        value: [metadata.domain, metadata.kingdom, metadata.phylum, metadata.class,
+                metadata.order, metadata.family, metadata.genus, metadata.species]
+          .filter(Boolean).join(' › '),
+      },
     ]
     return items.filter((item) => hasMetadataValue(item.rawValue) && hasMetadataValue(item.value))
   }, [metadata])
@@ -428,69 +398,105 @@ export default function AssemblyProfile() {
     <div className="space-y-5">
       {!selected && (
         <>
-          <div className="flex flex-wrap gap-x-2 gap-y-1.5 items-center">
-            <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide mr-1">Try</span>
-            {SEARCH_EXAMPLES.map((term) => (
+          {/* List view tabs: free-text browse vs taxonomic explorer */}
+          <div className="flex items-center gap-1 border-b border-gray-200">
+            {([['browse', 'Browse'], ['taxonomy', 'Taxonomy']] as const).map(([id, label]) => (
               <button
-                key={term}
+                key={id}
                 type="button"
-                onClick={() => applyExampleSearch(term)}
-                className={`rounded-full border px-3 py-1 text-xs font-medium italic transition-all ${
-                  debouncedSearch === term
-                    ? 'border-indigo-500 bg-indigo-600 text-white not-italic shadow-sm'
-                    : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50'
+                onClick={() => setListTab(id)}
+                className={`px-4 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                  listTab === id
+                    ? 'border-indigo-600 text-indigo-700'
+                    : 'border-transparent text-gray-500 hover:text-gray-700'
                 }`}
               >
-                {term}
+                {label}
+                {id === 'taxonomy' && activeTaxCount > 0 && (
+                  <span className="ml-1.5 inline-flex items-center justify-center rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-semibold px-1.5">
+                    {activeTaxCount}
+                  </span>
+                )}
               </button>
             ))}
           </div>
 
+          {listTab === 'browse' && (
+            <div className="flex flex-wrap gap-x-2 gap-y-1.5 items-center">
+              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide mr-1">Try</span>
+              {SEARCH_EXAMPLES.map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => applyExampleSearch(term)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium italic transition-all ${
+                    debouncedSearch === term
+                      ? 'border-indigo-500 bg-indigo-600 text-white not-italic shadow-sm'
+                      : 'border-indigo-200 bg-white text-indigo-700 hover:border-indigo-400 hover:bg-indigo-50'
+                  }`}
+                >
+                  {term}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {listTab === 'taxonomy' && (
+            <TaxonomyExplorer value={taxFilters} onChange={setTaxFilters} />
+          )}
+
           <div className="flex flex-wrap gap-3 items-center">
-            <Combobox
-              className="w-80"
-              placeholder="Search accession or organism name…"
-              value=""
-              options={(assemblies ?? []).map((a) => ({
-                value: a.accession,
-                label: a.organism_name ?? a.accession,
-                sublabel: `${a.accession} · ${a.total_sites.toLocaleString()} sites`,
-              }))}
-              onInputChange={handleSearchChange}
-              onChange={(acc) => { if (acc) setSelected(acc) }}
-              loading={isFetchingAssemblies}
-            />
+            {listTab === 'browse' && (
+              <Combobox
+                className="w-80"
+                placeholder="Search accession or organism name…"
+                value=""
+                options={(assemblies ?? []).map((a) => ({
+                  value: a.accession,
+                  label: a.organism_name ?? a.accession,
+                  sublabel: `${a.accession} · ${a.total_sites.toLocaleString()} sites`,
+                }))}
+                onInputChange={handleSearchChange}
+                onChange={(acc) => { if (acc) setSelected(acc) }}
+                loading={isFetchingAssemblies}
+              />
+            )}
             {isLoading && <div className="w-4 h-4 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />}
             {assemblies && !isLoading && (
               <span className="text-xs text-gray-400">
+                {listTab === 'taxonomy' ? 'Matching: ' : ''}
                 {assemblies.length.toLocaleString()} assembl{assemblies.length === 1 ? 'y' : 'ies'}{assemblies.length === 200 ? ' (top 200)' : ''}
               </span>
             )}
 
-            {/* View toggle */}
-            <div className="ml-auto flex items-center gap-1 bg-slate-100 rounded-lg p-1">
-              {(['table', 'chart'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  onClick={() => setViewMode(mode)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
-                    viewMode === mode
-                      ? 'bg-white shadow text-indigo-700'
-                      : 'text-gray-500 hover:text-gray-700'
-                  }`}
-                >
-                  {mode === 'table' ? 'Table' : 'Chart'}
-                </button>
-              ))}
-            </div>
+            {/* View toggle (browse only — taxonomy is always a table) */}
+            {listTab === 'browse' && (
+              <div className="ml-auto flex items-center gap-1 bg-slate-100 rounded-lg p-1">
+                {(['table', 'chart'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    onClick={() => setViewMode(mode)}
+                    className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
+                      viewMode === mode
+                        ? 'bg-white shadow text-indigo-700'
+                        : 'text-gray-500 hover:text-gray-700'
+                    }`}
+                  >
+                    {mode === 'table' ? 'Table' : 'Chart'}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
-          {viewMode === 'table' && (
+          {(listTab === 'taxonomy' || viewMode === 'table') && (
             <div className="overflow-auto rounded-xl shadow-sm border border-gray-100 max-h-[60vh]">
               <table className="min-w-full text-sm bg-white">
                 <thead className="bg-slate-50 text-gray-600 sticky top-0 border-b">
                   <tr>
-                    {['Accession', 'Organism', 'Level', 'Total Sites', 'Perfect Sites', 'Perfect %'].map((h) => (
+                    {['Accession', 'Organism',
+                      ...(listTab === 'taxonomy' ? ['Domain', 'Phylum', 'Class', 'Order', 'Family', 'Genus'] : []),
+                      'Level', 'Total Sites', 'Perfect Sites', 'Perfect %'].map((h) => (
                       <th key={h} className="px-4 py-2 text-left font-semibold whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
@@ -514,6 +520,16 @@ export default function AssemblyProfile() {
                           : <span className="inline-flex items-center gap-1 text-xs text-amber-600 bg-amber-50 rounded-full px-2 py-0.5">Pending</span>
                         }
                       </td>
+                      {listTab === 'taxonomy' && (
+                        <>
+                          <td className="px-4 py-2 text-xs text-gray-600">{a.domain ?? '—'}</td>
+                          <td className="px-4 py-2 text-xs text-gray-600 italic">{a.phylum ?? '—'}</td>
+                          <td className="px-4 py-2 text-xs text-gray-600 italic">{a.class ?? '—'}</td>
+                          <td className="px-4 py-2 text-xs text-gray-600 italic">{a.order ?? '—'}</td>
+                          <td className="px-4 py-2 text-xs text-gray-600 italic">{a.family ?? '—'}</td>
+                          <td className="px-4 py-2 text-xs text-gray-600 italic">{a.genus ?? '—'}</td>
+                        </>
+                      )}
                       <td className="px-4 py-2 text-gray-500 text-xs">{a.assembly_level ?? '—'}</td>
                       <td className="px-4 py-2 tabular-nums">{a.total_sites.toLocaleString()}</td>
                       <td className="px-4 py-2 tabular-nums font-medium">{a.perfect_sites.toLocaleString()}</td>
@@ -525,7 +541,7 @@ export default function AssemblyProfile() {
             </div>
           )}
 
-          {viewMode === 'chart' && assemblies && (
+          {listTab === 'browse' && viewMode === 'chart' && assemblies && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 space-y-3">
               <div className="flex flex-wrap gap-3 items-center justify-between">
                 <div>
@@ -617,7 +633,6 @@ export default function AssemblyProfile() {
             {([
               { id: 'metadata', label: 'Assembly Metadata' },
               { id: 'sequences', label: 'Sequences' },
-              { id: 'density', label: 'Density Heatmap' },
             ] as const).map((tab) => (
               <button
                 key={tab.id}
@@ -710,6 +725,7 @@ export default function AssemblyProfile() {
                 </div>
               )}
 
+              {regions && regions.items.length > 0 && scoring.Panel}
               {regions && (
                 <div className="overflow-auto rounded-xl border border-gray-100">
                   <table className="min-w-full text-xs bg-white">
@@ -718,6 +734,7 @@ export default function AssemblyProfile() {
                         {['ID', 'Sequence ID', 'Start', 'End', 'Arm bp', 'Spacer bp', 'Left Arm', 'Right Arm', 'Spacer seq', 'Full seq', 'Total bp', 'GA %', 'CT %', 'Identity', 'Symmetry'].map((h) => (
                           <th key={h} className="px-3 py-2 text-left font-semibold whitespace-nowrap">{h}</th>
                         ))}
+                        {scoring.headCells}
                       </tr>
                     </thead>
                     <tbody>
@@ -742,186 +759,17 @@ export default function AssemblyProfile() {
                               {s.is_perfect ? 'Perfect' : 'Imperfect'}
                             </span>
                           </td>
+                          {scoring.rowCells(s.id)}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               )}
+              {scoring.Viz}
             </div>
           )}
 
-          {/* Density Heatmap tab */}
-          {detailTab === 'density' && (
-            <div className="space-y-4">
-              {/* Controls row */}
-              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-                <div className="flex flex-wrap items-center gap-3">
-                  <select
-                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:border-indigo-400 focus:outline-none"
-                    value={densityChromosome}
-                    onChange={(e) => setDensityChromosome(e.target.value)}
-                  >
-                    {chrSummary?.map((c) => (
-                      <option key={c.seq_id} value={c.seq_id}>
-                        {c.chromosome_name ?? c.seq_id} ({c.total_sites.toLocaleString()} sites)
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:border-indigo-400 focus:outline-none"
-                    value={windowSize}
-                    onChange={(e) => setWindowSize(Number(e.target.value))}
-                  >
-                    {WINDOW_SIZES.map((ws) => (
-                      <option key={ws.value} value={ws.value}>{ws.label} windows</option>
-                    ))}
-                  </select>
-
-                  <div className="ml-auto flex items-center gap-1 bg-slate-100 rounded-lg p-1">
-                    {(['heatmap', 'manhattan'] as const).map((mode) => (
-                      <button
-                        key={mode}
-                        onClick={() => setDensityView(mode)}
-                        className={`px-3 py-1 rounded-md text-xs font-medium transition-all ${
-                          densityView === mode
-                            ? 'bg-white shadow text-indigo-700'
-                            : 'text-gray-500 hover:text-gray-700'
-                        }`}
-                      >
-                        {mode === 'heatmap' ? 'Heatmap' : 'Manhattan'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Loading state */}
-              {isLoadingWindows && (
-                <div className="flex items-center justify-center py-12">
-                  <div className="w-7 h-7 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
-                </div>
-              )}
-
-              {/* Heatmap/Manhattan view */}
-              {windows && windows.length > 0 && (
-                <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5">
-                  <div className="flex items-center justify-between mb-3">
-                    <div>
-                      <p className="text-sm font-semibold text-gray-700">
-                        {chrSummary?.find((c) => c.seq_id === densityChromosome)?.chromosome_name ?? densityChromosome}
-                      </p>
-                      <p className="text-xs text-gray-400">
-                        {windows.length.toLocaleString()} windows · peak {maxDensity.toFixed(1)} sites/window
-                      </p>
-                    </div>
-                    {densityView === 'heatmap' && (
-                      <div className="flex items-center gap-2 text-xs text-gray-500">
-                        <div className="w-20 h-3 rounded" style={{ background: 'linear-gradient(to right, #f3f4f6, #ef4444)' }} />
-                        <span>0 → {maxDensity.toFixed(0)}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {densityView === 'heatmap' && (
-                    <>
-                      <div className="flex flex-wrap gap-px">
-                        {windows.map((w) => (
-                          <div
-                            key={w.window_start}
-                            title={`${(w.window_start / 1e6).toFixed(3)} Mb  |  ${w.perfect_sites} perfect / ${w.total_sites} total  |  density ${w.density.toFixed(1)}`}
-                            style={{
-                              width: 10,
-                              height: 32,
-                              backgroundColor: colorForDensity(w.density, maxDensity),
-                              cursor: 'pointer',
-                              borderRadius: 2,
-                            }}
-                          />
-                        ))}
-                      </div>
-                      <p className="text-xs text-gray-400 mt-2">Hover over a tile to see position and density details.</p>
-                    </>
-                  )}
-
-                  {densityView === 'manhattan' && (
-                    <>
-                      <ResponsiveContainer width="100%" height={280}>
-                        <AreaChart
-                          data={windows.map((w) => ({
-                            pos: (w.window_start + w.window_end) / 2,
-                            density: w.density,
-                            perfect_sites: w.perfect_sites,
-                            total_sites: w.total_sites,
-                          }))}
-                          margin={{ top: 4, right: 16, left: 0, bottom: 24 }}
-                        >
-                          <defs>
-                            <linearGradient id="manhattanGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor="#6366f1" stopOpacity={0.8} />
-                              <stop offset="95%" stopColor="#6366f1" stopOpacity={0.1} />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                          <XAxis
-                            dataKey="pos"
-                            type="number"
-                            domain={['dataMin', 'dataMax']}
-                            tickFormatter={(v: number) =>
-                              v >= 1e6 ? `${(v / 1e6).toFixed(1)} Mb` : `${(v / 1000).toFixed(0)} kb`
-                            }
-                            tick={{ fontSize: 10 }}
-                            label={{ value: 'Genomic position', position: 'insideBottom', offset: -12, fontSize: 11 }}
-                          />
-                          <YAxis
-                            tick={{ fontSize: 10 }}
-                            label={{ value: 'Site density', angle: -90, position: 'insideLeft', offset: 12, fontSize: 10 }}
-                          />
-                          <ReferenceLine
-                            y={windows.reduce((s, w) => s + w.density, 0) / windows.length}
-                            stroke="#f59e0b"
-                            strokeDasharray="4 2"
-                            label={{ value: 'mean', position: 'right', fontSize: 9, fill: '#f59e0b' }}
-                          />
-                          <Tooltip
-                            formatter={(v: unknown, _: unknown, props: { payload?: { pos: number; perfect_sites: number; total_sites: number } }) => {
-                              const row = props.payload
-                              return [
-                                `${(v as number).toFixed(2)}  (${row?.perfect_sites ?? '?'} perfect / ${row?.total_sites ?? '?'} total)`,
-                                'Site density',
-                              ]
-                            }}
-                            labelFormatter={(v: unknown) => {
-                              const n = Number(v)
-                              return isNaN(n) ? String(v) : n >= 1e6 ? `${(n / 1e6).toFixed(3)} Mb` : `${(n / 1000).toFixed(1)} kb`
-                            }}
-                          />
-                          <Area
-                            type="monotone"
-                            dataKey="density"
-                            stroke="#6366f1"
-                            fill="url(#manhattanGrad)"
-                            dot={false}
-                            strokeWidth={1.5}
-                          />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                      <p className="text-xs text-gray-400 mt-1">
-                        Site density per {windowSize >= 1e6 ? `${windowSize / 1e6} Mb` : windowSize >= 1000 ? `${windowSize / 1000} kb` : `${windowSize} bp`} window along {densityChromosome}. Amber dashed line = mean density.
-                      </p>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {windows && windows.length === 0 && !isLoadingWindows && (
-                <div className="bg-gray-50 border border-gray-200 rounded-xl p-8 text-center text-gray-400 text-sm">
-                  No density windows found for this chromosome at this window size.
-                </div>
-              )}
-            </div>
-          )}
         </div>
       )}
     </div>

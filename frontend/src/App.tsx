@@ -1,4 +1,5 @@
 // src/App.tsx
+import { Component } from 'react'
 import { useState } from 'react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { BarChart2, Dna, Search, Globe, RefreshCw, Info, ExternalLink } from 'lucide-react'
@@ -60,6 +61,25 @@ function EnrichmentBanner() {
   )
 }
 
+class TabErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { error: Error | null }
+> {
+  state = { error: null }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-6 bg-amber-50 border border-amber-200 rounded-xl max-w-2xl">
+          <h3 className="font-semibold text-amber-700 mb-1">Something went wrong loading this view</h3>
+          <p className="text-sm text-amber-600">Try refreshing the page or restarting the API server.</p>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState('stats')
   const active = TABS.find((t) => t.id === activeTab)!
@@ -118,7 +138,7 @@ function App() {
 
         {/* Main content */}
         <main className="flex-1 w-full max-w-7xl mx-auto p-6">
-          {active.component}
+          <TabErrorBoundary key={activeTab}>{active.component}</TabErrorBoundary>
         </main>
 
         {/* Footer */}

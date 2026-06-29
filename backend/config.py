@@ -25,6 +25,16 @@ class Settings(BaseSettings):
     max_page_size: int = 5000
     export_chunk_size: int = 10_000
 
+    # ── Sequence scoring tools (annotation feature) ──────────────────────────
+    # Path to the compiled triplexator binary. Empty → auto-detect under
+    # <repo>/tools/triplexator/bin/triplexator.
+    triplexator_bin: str = ""
+    # Command used to launch Rscript for the Bioconductor `triplex` package.
+    # Empty → auto-detect `conda run -n rtriplex Rscript`. Override in prod.
+    rscript_cmd: str = ""
+    # Max sequences accepted in a single /scoring/annotate request (current page).
+    scoring_max_batch: int = 2000
+
     @property
     def extra_cors_origins(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

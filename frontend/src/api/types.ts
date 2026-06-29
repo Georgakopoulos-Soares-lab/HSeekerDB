@@ -31,6 +31,14 @@ export interface ChromosomeSummary {
   perfect_sites: number
 }
 
+export interface AssemblyLevelStat {
+  assembly_level: string
+  assembly_count: number
+  total_sites: number
+  perfect_sites: number
+  perfect_pct: number
+}
+
 export interface GlobalStats {
   total_sites: number
   unique_assemblies: number
@@ -75,11 +83,52 @@ export interface AssemblyLevel {
   count: number
 }
 
-export interface AssemblyListItem {
+// 8 taxonomic rank fields (domain → species). Shared by list + metadata.
+export interface Taxonomy {
+  domain: string | null
+  kingdom: string | null
+  phylum: string | null
+  class: string | null
+  order: string | null
+  family: string | null
+  genus: string | null
+  species: string | null
+}
+
+export const TAX_RANKS = [
+  'domain', 'kingdom', 'phylum', 'class', 'order', 'family', 'genus', 'species',
+] as const
+export type TaxRank = (typeof TAX_RANKS)[number]
+
+export interface AssemblyListItem extends Taxonomy {
   accession: string
   organism_name: string | null
   common_name: string | null
   assembly_level: string | null
+  total_sites: number
+  perfect_sites: number
+}
+
+export interface TaxonSummary {
+  taxon: string
+  assembly_count: number
+  total_sites: number
+  perfect_sites: number
+}
+
+export interface TaxNode {
+  name: string
+  rank: string
+  total_sites: number
+  perfect_sites: number
+  assembly_count: number
+  children?: TaxNode[]
+}
+
+export interface TaxonHierarchyRow {
+  parent: string
+  child: string
+  assembly_count: number
   total_sites: number
   perfect_sites: number
 }
@@ -143,9 +192,22 @@ export interface AdvancedSearchRequest {
   max_ct_pct?: number
   min_mirror_identity?: number
   max_mirror_identity?: number
+  min_total_length?: number
+  max_total_length?: number
   arm_contains?: string
+  spacer_contains?: string
+  spacer_contains_not?: boolean
+  sequence_contains?: string       // full_sequence
+  sequence_contains_not?: boolean
+  taxonomy?: TaxonomyFilter[]      // include/exclude per rank (joins assembly_metadata)
   limit?: number
   cursor?: number
+}
+
+export interface TaxonomyFilter {
+  rank: TaxRank
+  value: string
+  negate: boolean
 }
 
 export interface AssemblyHint {
@@ -193,4 +255,61 @@ export interface PWMPosition {
   g: number
   t: number
   bits: number
+}
+
+// ── Sequence scoring / annotation ───────────────────────────────────────────
+export type ScoringParamType = 'number' | 'int' | 'bool' | 'select' | 'multiselect'
+
+export interface ScoringParamSpec {
+  key: string
+  label: string
+  type: ScoringParamType
+  default: number | string | boolean | string[]
+  min?: number
+  max?: number
+  step?: number
+  options?: string[]
+  help?: string
+}
+
+export type ScoringFieldKind = 'number' | 'int' | 'bool' | 'category' | 'str'
+
+export interface ScoringResultField {
+  key: string
+  label: string
+  kind: ScoringFieldKind
+  help?: string
+}
+
+export interface ScoringTool {
+  name: string
+  label: string
+  description: string
+  available: boolean
+  reason: string
+  param_specs: ScoringParamSpec[]
+  result_fields: ScoringResultField[]
+}
+
+export interface ScoringSeqInput {
+  id: number
+  left_arm?: string
+  right_arm?: string
+  spacer?: string | null
+  arm_length?: number
+  full_sequence?: string | null
+}
+
+export interface AnnotateRequest {
+  tool: string
+  params: Record<string, unknown>
+  sequences: ScoringSeqInput[]
+}
+
+export interface AnnotateResponse {
+  tool: string
+  scored: number
+  requested: number
+  result_fields: ScoringResultField[]
+  results: Record<string, Record<string, unknown>>
 }

@@ -95,6 +95,23 @@ class PWMPosition(BaseModel):
     bits: float        # Shannon information content (0–2 bits)
 
 
+_TAX_RANKS = ("domain", "kingdom", "phylum", "class", "order", "family", "genus", "species")
+
+
+class TaxonomyFilter(BaseModel):
+    """One taxonomic constraint: keep (or exclude) assemblies of `value` at `rank`."""
+    rank: str
+    value: str = Field(..., max_length=200)
+    negate: bool = False
+
+    @field_validator("rank")
+    @classmethod
+    def _valid_rank(cls, v: str) -> str:
+        if v not in _TAX_RANKS:
+            raise ValueError(f"rank must be one of {_TAX_RANKS}")
+        return v
+
+
 class AdvancedSearchRequest(BaseModel):
     assembly_acc: Optional[str] = None
     seq_id: Optional[str] = None
@@ -118,11 +135,22 @@ class AdvancedSearchRequest(BaseModel):
     max_ct_pct: Optional[float] = Field(None, ge=0.0, le=100.0)
     min_mirror_identity: Optional[float] = Field(None, ge=0.0, le=100.0)
     max_mirror_identity: Optional[float] = Field(None, ge=0.0, le=100.0)
+    # Total (full-site) length range.
+    min_total_length: Optional[int] = Field(None, ge=0)
+    max_total_length: Optional[int] = Field(None, ge=0)
+    # Sub-sequence "contains" filters (+ optional negation).
     arm_contains: Optional[str] = Field(None, max_length=200)
+    spacer_contains: Optional[str] = Field(None, max_length=200)
+    spacer_contains_not: Optional[bool] = None
+    sequence_contains: Optional[str] = Field(None, max_length=400)   # full_sequence
+    sequence_contains_not: Optional[bool] = None
+    # Taxonomic constraints (joined from assembly_metadata). Each entry is an
+    # include or exclude on one rank.
+    taxonomy: Optional[list[TaxonomyFilter]] = None
     cursor: Optional[int] = Field(None, ge=0)
     limit: Optional[int] = Field(1000, ge=1, le=5000)
 
-    @field_validator("arm_contains")
+    @field_validator("arm_contains", "spacer_contains", "sequence_contains")
     @classmethod
     def no_sql_injection(cls, v: Optional[str]) -> Optional[str]:
         if v is None:
@@ -131,5 +159,5 @@ class AdvancedSearchRequest(BaseModel):
         forbidden = {";", "--", "/*", "*/", "xp_", "EXEC", "DROP", "INSERT", "UPDATE", "DELETE"}
         for f in forbidden:
             if f.lower() in v.lower():
-                raise ValueError(f"Invalid character sequence in arm_contains: {f}")
+                raise ValueError(f"Invalid character sequence: {f}")
         return v

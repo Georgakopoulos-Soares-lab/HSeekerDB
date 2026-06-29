@@ -9,6 +9,10 @@ import type {
   ProportionBin,
   MotifFrequency,
   AssemblyListItem,
+  TaxonSummary,
+  TaxonHierarchyRow,
+  TaxNode,
+  TaxRank,
   AssemblyLevel,
   AssemblyMetadata,
   ChromosomeDetail,
@@ -17,6 +21,10 @@ import type {
   MotifSearchParams,
   AssemblyHint,
   PWMPosition,
+  AssemblyLevelStat,
+  ScoringTool,
+  AnnotateRequest,
+  AnnotateResponse,
 } from './types'
 
 // Drop undefined/null/'' params so they never hit the query string.
@@ -24,8 +32,38 @@ const cleanParams = (p: object): Record<string, unknown> =>
   Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined && v !== null && v !== ''))
 
 // ── Assemblies ────────────────────────────────────────────────────────────────
-export const fetchAssemblies = (search = '', limit = 100, offset = 0) =>
-  api.get<AssemblyListItem[]>('/assemblies/', { params: { search, limit, offset } }).then((r) => r.data)
+export const fetchAssemblies = (
+  search = '', limit = 100, offset = 0, tax: Partial<Record<TaxRank, string>> = {},
+) =>
+  api
+    .get<AssemblyListItem[]>('/assemblies/', { params: { search, limit, offset, ...cleanParams(tax) } })
+    .then((r) => r.data)
+
+// Distinct taxon values at a rank, scoped by higher-rank selections (filter dropdowns).
+export const fetchTaxonomyValues = (
+  rank: TaxRank, q = '', scope: Partial<Record<TaxRank, string>> = {}, limit = 1000,
+) =>
+  api
+    .get<string[]>('/assemblies/taxonomy/values', { params: { rank, q, limit, ...cleanParams(scope) } })
+    .then((r) => r.data)
+
+// Per-taxon assembly + site totals at a rank (taxonomy viz), scoped by filters.
+export const fetchTaxonomySummary = (
+  rank: TaxRank, scope: Partial<Record<TaxRank, string>> = {}, limit = 30,
+) =>
+  api
+    .get<TaxonSummary[]>('/assemblies/taxonomy/summary', { params: { rank, limit, ...cleanParams(scope) } })
+    .then((r) => r.data)
+
+// Parent→child taxon aggregates for hierarchical plots (treemap, sunburst).
+export const fetchTaxonomyHierarchy = (parent: TaxRank, child: TaxRank, limit = 120) =>
+  api
+    .get<TaxonHierarchyRow[]>('/assemblies/taxonomy/hierarchy', { params: { parent, child, limit } })
+    .then((r) => r.data)
+
+// Full nested taxonomy tree (domain→genus) for the drill-down treemap.
+export const fetchTaxonomyTree = () =>
+  api.get<TaxNode>('/assemblies/taxonomy/tree').then((r) => r.data)
 
 export const fetchAssemblyLevels = () =>
   api.get<AssemblyLevel[]>('/assemblies/levels').then((r) => r.data)
@@ -91,6 +129,9 @@ export const fetchChromosomeSummary = (assembly: string) =>
 export const fetchGlobalStats = () =>
   api.get<GlobalStats>('/stats/global').then((r) => r.data)
 
+export const fetchAssemblyLevelStats = () =>
+  api.get<AssemblyLevelStat[]>('/stats/by-assembly-level').then(r => r.data)
+
 export const fetchEnrichmentProgress = () =>
   api.get<{ total: number; enriched: number; pct: number }>('/stats/enrichment-progress').then((r) => r.data)
 
@@ -140,3 +181,10 @@ export const exportMotif = (params: MotifSearchParams, fmt: ExportFormat, gz: bo
       timeout: 0,
     })
     .then((r) => r.data as Blob)
+
+// ── Sequence scoring / annotation ───────────────────────────────────────────
+export const fetchScoringTools = () =>
+  api.get<ScoringTool[]>('/scoring/tools').then((r) => r.data)
+
+export const annotateSequences = (body: AnnotateRequest) =>
+  api.post<AnnotateResponse>('/scoring/annotate', body, { timeout: 0 }).then((r) => r.data)

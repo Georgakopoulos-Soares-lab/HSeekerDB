@@ -3,11 +3,14 @@ import { useState, useEffect } from 'react'
 import type { ReactNode, KeyboardEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Search as SearchIcon, SearchX, X, Download, HelpCircle, ChevronDown } from 'lucide-react'
-import { advancedSearch, exportAdvanced, autocompleteAssemblies, autocompleteChromosomes } from '../api/queries'
+import { advancedSearch, exportAdvanced, autocompleteAssemblies, autocompleteChromosomes, fetchTaxonomyValues } from '../api/queries'
 import type { ExportFormat } from '../api/queries'
 import { downloadBlob, exportFilename } from '../api/download'
-import type { AdvancedSearchRequest, PaginatedSites } from '../api/types'
+import type { AdvancedSearchRequest, PaginatedSites, TaxonomyFilter, TaxRank } from '../api/types'
+import { TAX_RANKS } from '../api/types'
+import MotifPresets from './MotifPresets'
 import ResultsToolbar from './ResultsToolbar'
+import { useSequenceScoring } from './scoring/useSequenceScoring'
 
 const emptyForm = (): AdvancedSearchRequest => ({})
 
@@ -43,8 +46,16 @@ const FILTER_LABELS: Record<string, string> = {
   min_ga_pct: 'GA% ≥', max_ga_pct: 'GA% ≤',
   min_ct_pct: 'CT% ≥', max_ct_pct: 'CT% ≤',
   min_mirror_identity: 'Identity ≥', max_mirror_identity: 'Identity ≤',
+  min_total_length: 'Total ≥', max_total_length: 'Total ≤',
   arm_contains: 'Arm contains',
+  spacer_contains: 'Spacer contains', sequence_contains: 'Sequence contains',
+  spacer_contains_not: 'Spacer does NOT contain', sequence_contains_not: 'Sequence does NOT contain',
 }
+
+// Keys held in `form` that are NOT shown as standalone chips (folded elsewhere).
+const HIDDEN_CHIP_KEYS = new Set([
+  'arm_contains_not', 'spacer_contains_not', 'sequence_contains_not', 'taxonomy',
+])
 
 function chipValue(key: string, value: unknown): string {
   if (key === 'is_perfect') return value ? 'Perfect' : 'Imperfect'
@@ -218,6 +229,98 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+const RANK_LABEL: Record<TaxRank, string> = {
+  domain: 'Domain', kingdom: 'Kingdom', phylum: 'Phylum', class: 'Class',
+  order: 'Order', family: 'Family', genus: 'Genus', species: 'Species',
+}
+
+// Add include/exclude taxonomic constraints (each joins assembly_metadata).
+function TaxonomyFilters({
+  value, onChange,
+}: { value: TaxonomyFilter[]; onChange: (f: TaxonomyFilter[]) => void }) {
+  const [rank, setRank] = useState<TaxRank>('genus')
+  const [val, setVal] = useState('')
+  const [negate, setNegate] = useState(false)
+  // Type-ahead: high-cardinality ranks (genus/species) can't fit in a dropdown,
+  // so query the backend by the typed prefix and offer matches via a datalist.
+  const q = useDebounced(val, 200)
+  const { data: values } = useQuery({
+    queryKey: ['taxValuesAdv', rank, q],
+    queryFn: () => fetchTaxonomyValues(rank, q, {}, 50),
+  })
+  const listId = `tax-${rank}`
+
+  const add = () => {
+    if (!val) return
+    // Replace any existing constraint on the same rank+value.
+    const next = value.filter((f) => !(f.rank === rank && f.value === val))
+    onChange([...next, { rank, value: val, negate }])
+    setVal('')
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-indigo-500/80">
+        Taxonomy <span className="text-gray-400 normal-case font-normal">— filter sites by the assembly's lineage</span>
+      </h3>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-[11px] font-medium text-gray-500 uppercase tracking-wide">
+          Rank
+          <select className={`${inputCls} bg-white`} value={rank}
+            onChange={(e) => { setRank(e.target.value as TaxRank); setVal('') }}>
+            {TAX_RANKS.map((r) => <option key={r} value={r}>{RANK_LABEL[r]}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 text-[11px] font-medium text-gray-500 uppercase tracking-wide flex-1 min-w-[12rem]">
+          Value
+          <input
+            className={`${inputCls} bg-white`}
+            placeholder={`Type a ${RANK_LABEL[rank].toLowerCase()}…`}
+            value={val}
+            list={listId}
+            onChange={(e) => setVal(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
+          />
+          <datalist id={listId}>
+            {(values ?? []).map((v) => <option key={v} value={v} />)}
+          </datalist>
+        </label>
+        <div className="flex rounded-lg border border-gray-200 overflow-hidden text-xs font-semibold">
+          {([['inc', 'Include'], ['exc', 'Exclude']] as const).map(([k, lbl]) => {
+            const on = (k === 'exc') === negate
+            return (
+              <button key={k} type="button" onClick={() => setNegate(k === 'exc')}
+                className={`px-3 py-2 transition ${
+                  on ? (k === 'exc' ? 'bg-rose-600 text-white' : 'bg-indigo-600 text-white') : 'bg-white text-gray-500'
+                }`}>{lbl}</button>
+            )
+          })}
+        </div>
+        <button type="button" onClick={add} disabled={!val}
+          className="rounded-lg bg-indigo-600 text-white px-4 py-2 text-sm font-medium hover:bg-indigo-700 disabled:opacity-40">
+          Add
+        </button>
+      </div>
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((f, i) => (
+            <span key={`${f.rank}-${f.value}-${i}`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs ${
+                f.negate ? 'bg-rose-50 border-rose-200 text-rose-700' : 'bg-indigo-50 border-indigo-100 text-indigo-700'
+              }`}>
+              <span className="font-medium">{RANK_LABEL[f.rank]}</span>
+              <span>{f.negate ? '≠' : '='}</span>
+              <span className="italic">{f.value}</span>
+              <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))}
+                className="hover:opacity-70"><X size={11} /></button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function AdvancedSearch() {
   const [form, setForm] = useState<AdvancedSearchRequest>(emptyForm())
   // OR-chained chip lists, kept in dedicated state and merged into the request.
@@ -247,6 +350,8 @@ export default function AdvancedSearch() {
     mutationFn: advancedSearch,
     onSuccess: (data) => setResult(data),
   })
+
+  const scoring = useSequenceScoring(result?.items ?? [])
 
   // --- Autocomplete queries (debounced drafts) ---
   const asmIncQ = useDebounced(asmIncDraft, 250)
@@ -288,6 +393,11 @@ export default function AdvancedSearch() {
 
   const set = <K extends keyof AdvancedSearchRequest>(k: K, v: AdvancedSearchRequest[K]) =>
     setForm((f) => ({ ...f, [k]: (v as unknown) === '' ? undefined : v }))
+
+  // Taxonomy constraint list (stored on the form; undefined when empty).
+  const taxonomy = form.taxonomy ?? []
+  const setTaxonomy = (f: TaxonomyFilter[]) =>
+    setForm((prev) => ({ ...prev, taxonomy: f.length ? f : undefined }))
 
   // Merge the scalar form fields with the OR-chained chip lists. When chips are
   // present we send the plural fields (assembly_accs/seq_ids) and drop the
@@ -378,13 +488,15 @@ export default function AdvancedSearch() {
     ...Object.entries(form).filter(
       ([k, v]) =>
         v !== undefined && v !== '' && k !== 'limit' && k !== 'cursor' &&
-        k !== 'assembly_acc' && k !== 'seq_id',
+        k !== 'assembly_acc' && k !== 'seq_id' && !HIDDEN_CHIP_KEYS.has(k),
     ),
     ...(assemblyAccs.length > 0 ? ([['assembly_accs', assemblyAccs]] as [string, unknown][]) : []),
     ...(seqIds.length > 0 ? ([['seq_ids', seqIds]] as [string, unknown][]) : []),
     ...(assemblyAccsNot.length > 0 ? ([['assembly_accs_not', assemblyAccsNot]] as [string, unknown][]) : []),
     ...(seqIdsNot.length > 0 ? ([['seq_ids_not', seqIdsNot]] as [string, unknown][]) : []),
     ...(armContainsNot && form.arm_contains ? ([['arm_contains_not', form.arm_contains]] as [string, unknown][]) : []),
+    ...(form.spacer_contains_not && form.spacer_contains ? ([['spacer_contains_not', form.spacer_contains]] as [string, unknown][]) : []),
+    ...(form.sequence_contains_not && form.sequence_contains ? ([['sequence_contains_not', form.sequence_contains]] as [string, unknown][]) : []),
   ]
 
   const removeChip = (k: string) => {
@@ -393,6 +505,8 @@ export default function AdvancedSearch() {
     else if (k === 'assembly_accs_not') setAssemblyAccsNot([])
     else if (k === 'seq_ids_not') setSeqIdsNot([])
     else if (k === 'arm_contains_not') setArmContainsNot(false)
+    else if (k === 'spacer_contains_not') set('spacer_contains_not', undefined)
+    else if (k === 'sequence_contains_not') set('sequence_contains_not', undefined)
     else set(k as keyof AdvancedSearchRequest, undefined)
   }
 
@@ -521,6 +635,15 @@ export default function AdvancedSearch() {
                 value={form.max_mirror_identity ?? ''} onChange={(e) => set('max_mirror_identity', e.target.value ? Number(e.target.value) : undefined)} />
             </div>
           </Field>
+          <Field label="Total Length (bp)" hint="full site, min – max">
+            <div className="flex items-center gap-1.5">
+              <input type="number" min={0} className={`${inputCls} w-full`} placeholder="Min"
+                value={form.min_total_length ?? ''} onChange={(e) => set('min_total_length', e.target.value ? Number(e.target.value) : undefined)} />
+              <span className="text-gray-300 text-xs">–</span>
+              <input type="number" min={0} className={`${inputCls} w-full`} placeholder="Max"
+                value={form.max_total_length ?? ''} onChange={(e) => set('max_total_length', e.target.value ? Number(e.target.value) : undefined)} />
+            </div>
+          </Field>
         </Section>
 
         <Section title="Base composition (0–100%)">
@@ -560,7 +683,44 @@ export default function AdvancedSearch() {
               </button>
             </div>
           </Field>
+          <Field label="Spacer Contains" hint={form.spacer_contains_not ? 'NOT active — excludes this spacer motif' : 'spacer sequence'}>
+            <div className="flex items-center gap-1.5">
+              <input className={`${inputCls} font-mono text-xs w-full`} placeholder="e.g. TTC"
+                value={form.spacer_contains ?? ''} onChange={(e) => set('spacer_contains', e.target.value.toUpperCase())} />
+              <button type="button" onClick={() => set('spacer_contains_not', !form.spacer_contains_not || undefined)}
+                title="Toggle NOT — exclude sites whose spacer contains this"
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  form.spacer_contains_not
+                    ? 'bg-rose-600 text-white border-rose-600'
+                    : 'bg-white text-gray-500 border-gray-200 hover:border-rose-300 hover:text-rose-500'
+                }`}>NOT</button>
+            </div>
+          </Field>
+          <Field label="Full Sequence Contains" hint={form.sequence_contains_not ? 'NOT active — excludes this subsequence' : 'whole site sequence'}>
+            <div className="flex items-center gap-1.5">
+              <input className={`${inputCls} font-mono text-xs w-full`} placeholder="e.g. GAGAGA"
+                value={form.sequence_contains ?? ''} onChange={(e) => set('sequence_contains', e.target.value.toUpperCase())} />
+              <button type="button" onClick={() => set('sequence_contains_not', !form.sequence_contains_not || undefined)}
+                title="Toggle NOT — exclude sites whose full sequence contains this"
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  form.sequence_contains_not
+                    ? 'bg-rose-600 text-white border-rose-600'
+                    : 'bg-white text-gray-500 border-gray-200 hover:border-rose-300 hover:text-rose-500'
+                }`}>NOT</button>
+            </div>
+          </Field>
+          <Field label="Motif presets" hint="biological motifs & enzyme sites → Full Sequence">
+            <MotifPresets
+              label="Pick motif"
+              onPick={(seq, _name, negate) => {
+                set('sequence_contains', seq)
+                set('sequence_contains_not', negate || undefined)
+              }}
+            />
+          </Field>
         </Section>
+
+        <TaxonomyFilters value={taxonomy} onChange={setTaxonomy} />
 
         {/* Active filter chips */}
         {chips.length > 0 && (
@@ -642,6 +802,7 @@ export default function AdvancedSearch() {
             exporting={exporting}
             exportError={exportError}
           />
+          {scoring.Panel}
           <div className="overflow-auto max-h-[500px] rounded-xl shadow-sm border border-gray-100">
             <table className="min-w-full text-xs bg-white">
               <thead className="bg-slate-50 text-gray-600 sticky top-0 border-b">
@@ -649,6 +810,7 @@ export default function AdvancedSearch() {
                   {['ID', 'Assembly', 'Sequence ID', 'Start', 'End', 'Arm bp', 'Spacer bp', 'GA%', 'CT%', 'Identity', 'Left arm', 'Right arm', 'Spacer seq', 'Full seq', 'Total bp', 'Perfect'].map((h) => (
                     <th key={h} className="px-3 py-2 text-left font-semibold whitespace-nowrap">{h}</th>
                   ))}
+                  {scoring.headCells}
                 </tr>
               </thead>
               <tbody>
@@ -674,11 +836,13 @@ export default function AdvancedSearch() {
                         {s.is_perfect ? 'Perfect' : 'No'}
                       </span>
                     </td>
+                    {scoring.rowCells(s.id)}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {scoring.Viz}
 
           {/* Export panel — exports the full result set using the CURRENT filters */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 space-y-4">

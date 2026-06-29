@@ -7,6 +7,8 @@ import type { ExportFormat } from '../api/queries'
 import type { MotifSearchParams, MatchMode } from '../api/types'
 import { downloadBlob, exportFilename } from '../api/download'
 import ResultsToolbar from './ResultsToolbar'
+import { useSequenceScoring } from './scoring/useSequenceScoring'
+import MotifPresets from './MotifPresets'
 
 const MODE_OPTIONS: { value: MatchMode; label: string }[] = [
   { value: 'contains', label: 'contains' },
@@ -133,6 +135,8 @@ export default function SequenceAnalyzer() {
     enabled: !!submitted,
   })
 
+  const scoring = useSequenceScoring(searchResults?.items ?? [])
+
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }))
 
@@ -203,6 +207,19 @@ export default function SequenceAnalyzer() {
               {ex.label}
             </button>
           ))}
+        </div>
+
+        {/* Motif preset picker → fills the Sequence (full) field */}
+        <div className="flex items-center gap-2">
+          <MotifPresets
+            label="Common motifs"
+            onPick={(seq, _name, negate) => {
+              setField('sequence', seq)
+              setField('sequence_mode', 'contains')
+              setField('sequence_not', negate)
+            }}
+          />
+          <span className="text-[11px] text-gray-400">inserts into <strong>Sequence (full)</strong> as include / exclude</span>
         </div>
 
         <form className="space-y-4" onSubmit={handleSearch}>
@@ -385,6 +402,8 @@ export default function SequenceAnalyzer() {
           {searchResults.items.length === 0 ? (
             <p className="text-sm text-gray-400 italic">No results found.</p>
           ) : (
+            <>
+            {scoring.Panel}
             <div className="overflow-auto max-h-[480px] rounded-xl border border-gray-100 shadow-sm">
               <table className="min-w-full text-xs">
                 <thead className="bg-slate-50 sticky top-0 border-b">
@@ -392,6 +411,7 @@ export default function SequenceAnalyzer() {
                     {['ID', 'Assembly', 'Seq', 'Start', 'End', 'Left Arm', 'Spacer', 'Right Arm', 'Sequence', 'Arm bp', 'Total bp', 'GA%', 'CT%', 'Mirror %', 'Quality'].map((h) => (
                       <th key={h} className="px-3 py-2 text-left text-gray-500 font-semibold whitespace-nowrap">{h}</th>
                     ))}
+                    {scoring.headCells}
                   </tr>
                 </thead>
                 <tbody>
@@ -420,11 +440,14 @@ export default function SequenceAnalyzer() {
                           {s.is_perfect ? 'Perfect' : 'Imperfect'}
                         </span>
                       </td>
+                      {scoring.rowCells(s.id)}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            {scoring.Viz}
+            </>
           )}
 
           {searchResults.next_cursor && (

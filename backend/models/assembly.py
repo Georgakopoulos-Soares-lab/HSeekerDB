@@ -11,10 +11,28 @@ Schema note (June 2026 dataset migration):
 from __future__ import annotations
 from typing import Optional
 from datetime import date, datetime
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
-class AssemblyMetadata(BaseModel):
+class TaxonomyMixin(BaseModel):
+    """The 8 taxonomic rank columns (domain → species).
+
+    `class` and `order` are Python keywords, so the attributes are suffixed `_`
+    but serialize to the bare rank names via aliases.
+    """
+    model_config = ConfigDict(populate_by_name=True)
+
+    domain: Optional[str] = None
+    kingdom: Optional[str] = None
+    phylum: Optional[str] = None
+    class_: Optional[str] = Field(None, alias="class")
+    order_: Optional[str] = Field(None, alias="order")
+    family: Optional[str] = None
+    genus: Optional[str] = None
+    species: Optional[str] = None
+
+
+class AssemblyMetadata(TaxonomyMixin):
     accession: str
     refseq_accession: Optional[str] = None
     assembly_name: Optional[str] = None
@@ -49,11 +67,28 @@ class AssemblyMetadata(BaseModel):
     unique_chromosomes: Optional[int] = None
 
 
-class AssemblyListItem(BaseModel):
+class AssemblyListItem(TaxonomyMixin):
     accession: str
     organism_name: Optional[str] = None
     common_name: Optional[str] = None
     assembly_level: Optional[str] = None
+    total_sites: int
+    perfect_sites: int
+
+
+class TaxonSummary(BaseModel):
+    """One taxon's aggregate at a chosen rank (taxonomy viz)."""
+    taxon: str
+    assembly_count: int
+    total_sites: int
+    perfect_sites: int
+
+
+class TaxonHierarchyRow(BaseModel):
+    """A parent→child taxon pair with aggregates (treemap / hierarchical viz)."""
+    parent: str
+    child: str
+    assembly_count: int
     total_sites: int
     perfect_sites: int
 

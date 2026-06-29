@@ -11,3 +11,10 @@ uvicorn[standard]==0.46.0
 pydantic==2.13.3
 pydantic-settings==2.14.0
 python-dotenv==1.2.2
+
+# Sequence-scoring (annotation) engine — in-process H-DNA/triplex scoring.
+# Triplexator (C++ binary) and the Bioconductor `triplex` R package are NOT pip
+# packages; they are provided out-of-band (compiled binary under tools/ and a
+# conda `rtriplex` env). The scoring router auto-detects them and degrades
+# gracefully (tool reported unavailable) when absent.
+hseeker==0.1.1

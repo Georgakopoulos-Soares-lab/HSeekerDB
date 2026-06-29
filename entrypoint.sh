@@ -35,5 +35,30 @@ else
   echo "[entrypoint] Reusing existing DB at $DB_PATH ($(du -h "$DB_PATH" | cut -f1))"
 fi
 
+# ── Taxonomy migration (idempotent — only runs if 'domain' column is absent) ──
+TAXDUMP_DIR="$(dirname "$DB_PATH")/taxdump"
+if python -c "
+import duckdb, sys
+try:
+    c = duckdb.connect(sys.argv[1], read_only=True)
+    c.execute('SELECT domain FROM assembly_metadata LIMIT 1')
+    sys.exit(0)
+except Exception:
+    sys.exit(1)
+" "$DB_PATH" 2>/dev/null; then
+  echo "[entrypoint] taxonomy columns already present — skipping migration"
+else
+  echo "[entrypoint] taxonomy columns absent — downloading taxdump (~400 MB) ..."
+  mkdir -p "$TAXDUMP_DIR"
+  python -m pipeline.migrations.add_assembly_taxonomy --download-taxdump "$TAXDUMP_DIR"
+  echo "[entrypoint] running offline taxonomy migration ..."
+  python -m pipeline.migrations.add_assembly_taxonomy \
+    --db "$DB_PATH" --taxdump "$TAXDUMP_DIR" --apply
+  echo "[entrypoint] offline migration done — running online fill-missing pass ..."
+  python -m pipeline.migrations.add_assembly_taxonomy \
+    --db "$DB_PATH" --taxdump "$TAXDUMP_DIR" --fill-missing --apply || true
+  echo "[entrypoint] taxonomy migration complete"
+fi
+
 echo "[entrypoint] starting uvicorn on 0.0.0.0:$PORT"
 exec uvicorn backend.main:app --host 0.0.0.0 --port "$PORT"

@@ -167,6 +167,41 @@ def proportion_distribution(
     ]
 
 
+@router.get("/by-assembly-level")
+def stats_by_assembly_level():
+    """Site counts grouped by assembly quality level."""
+    sql = """
+        WITH asm AS (
+            SELECT assembly_acc,
+                   COUNT(*) AS total_sites,
+                   SUM(is_perfect::INT)::INTEGER AS perfect_sites
+            FROM hdna_sites
+            GROUP BY assembly_acc
+        )
+        SELECT COALESCE(m.assembly_level, 'Unknown') AS assembly_level,
+               COUNT(*) AS assembly_count,
+               SUM(a.total_sites)::BIGINT AS total_sites,
+               SUM(a.perfect_sites)::INTEGER AS perfect_sites,
+               ROUND(SUM(a.perfect_sites) * 100.0 / NULLIF(SUM(a.total_sites), 0), 4) AS perfect_pct
+        FROM asm a
+        LEFT JOIN assembly_metadata m ON a.assembly_acc = m.accession
+        GROUP BY COALESCE(m.assembly_level, 'Unknown')
+        ORDER BY total_sites DESC
+    """
+    with query_ctx() as conn:
+        rows = conn.execute(sql).fetchall()
+    return [
+        {
+            "assembly_level": r[0],
+            "assembly_count": int(r[1]),
+            "total_sites": int(r[2]),
+            "perfect_sites": int(r[3]),
+            "perfect_pct": float(r[4]) if r[4] is not None else 0.0,
+        }
+        for r in rows
+    ]
+
+
 @router.get("/enrichment-progress")
 def enrichment_progress():
     """Assembly NCBI enrichment is not available for this dataset.

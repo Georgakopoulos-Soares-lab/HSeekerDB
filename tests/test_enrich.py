@@ -20,17 +20,73 @@ from pipeline.enrich_assemblies import (
     upsert_assemblies,
     upsert_chromosomes,
 )
-from tests.conftest import _seed_db
 
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
 
 
+def _seed_enrich_db(conn: duckdb.DuckDBPyConnection) -> None:
+    """Legacy NCBI-enrichment schema used by enrich_assemblies.
+
+    `enrich_assemblies` writes the full `assemblies` row + a `chromosomes`
+    mapping table. These are independent of the API's `assembly_metadata`
+    schema (see tests/conftest.py), so this fixture stands alone.
+    """
+    conn.execute("""
+        CREATE TABLE assemblies (
+            accession        VARCHAR PRIMARY KEY,
+            refseq_accession VARCHAR,
+            assembly_name    VARCHAR,
+            organism_name    VARCHAR,
+            common_name      VARCHAR,
+            tax_id           INTEGER,
+            species_tax_id   INTEGER,
+            assembly_level   VARCHAR,
+            assembly_status  VARCHAR,
+            release_date     DATE,
+            seq_rel_date     DATE,
+            bioproject       VARCHAR,
+            biosample        VARCHAR,
+            infraspecific_name VARCHAR,
+            total_length     BIGINT,
+            ungapped_length  BIGINT,
+            num_chromosomes  INTEGER,
+            num_scaffolds    INTEGER,
+            num_contigs      INTEGER,
+            scaffold_n50     BIGINT,
+            scaffold_l50     INTEGER,
+            contig_n50       BIGINT,
+            contig_l50       INTEGER,
+            gc_percent       FLOAT,
+            annotation_source VARCHAR,
+            gene_count_total INTEGER,
+            gene_count_protein INTEGER,
+            fetched_at       TIMESTAMP
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE chromosomes (
+            seq_id          VARCHAR NOT NULL,
+            assembly_acc    VARCHAR NOT NULL,
+            ucsc_name       VARCHAR,
+            ensembl_name    VARCHAR,
+            chromosome_role VARCHAR,
+            length          BIGINT,
+            PRIMARY KEY (seq_id, assembly_acc)
+        )
+    """)
+    # Accession-only stubs (organism_name NULL) — enrichment fills them in.
+    conn.execute("""
+        INSERT INTO assemblies (accession) VALUES
+            ('GCA_000003025.7'), ('GCA_000001405.29')
+    """)
+
+
 @pytest.fixture()
 def enrichment_db(tmp_path):
-    """Fresh DuckDB with schema + seed data for enrichment tests."""
+    """Fresh DuckDB with the legacy enrichment schema."""
     conn = duckdb.connect(str(tmp_path / "enrich_test.duckdb"))
-    _seed_db(conn)
+    _seed_enrich_db(conn)
     yield conn
     conn.close()
 
