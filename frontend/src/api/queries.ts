@@ -5,6 +5,7 @@ import type {
   ChromosomeSummary,
   GlobalStats,
   ArmLengthBin,
+  DomainCoverage,
   SpacerLengthBin,
   ProportionBin,
   MotifFrequency,
@@ -134,6 +135,10 @@ export const fetchAssemblyLevelStats = () =>
 
 export const fetchEnrichmentProgress = () =>
   api.get<{ total: number; enriched: number; pct: number }>('/stats/enrichment-progress').then((r) => r.data)
+
+// Per-domain coverage table (assemblies, sites, perfect repeats, mean arm length).
+export const fetchCoverage = () =>
+  api.get<DomainCoverage[]>('/stats/coverage').then((r) => r.data)
 
 export const fetchArmLengthBins = (bin_size = 1) =>
   api.get<ArmLengthBin[]>('/stats/by-arm-length', { params: { bin_size } }).then((r) => r.data)

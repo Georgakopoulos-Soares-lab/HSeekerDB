@@ -61,6 +61,16 @@ class GlobalStats(BaseModel):
     mirror_identity_mean: float
 
 
+class DomainCoverage(BaseModel):
+    """One row of the per-domain coverage table (NAR-style summary)."""
+    domain: str
+    assembly_count: int
+    total_sites: int
+    perfect_sites: int
+    perfect_pct: float
+    arm_length_mean: Optional[float] = None
+
+
 class ArmLengthBin(BaseModel):
     arm_length: int
     total: int

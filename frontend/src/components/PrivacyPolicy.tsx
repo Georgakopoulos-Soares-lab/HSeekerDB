@@ -8,7 +8,7 @@ export default function PrivacyPolicy() {
       <h1 className="text-2xl font-bold text-gray-900">Privacy Policy</h1>
 
       <p>
-        The administrators of HDNAdb provide the following privacy notice to explain what personal data is
+        The administrators of HSeekerDB provide the following privacy notice to explain what personal data is
         collected, for what purposes, how it is processed and how we keep it secure.
       </p>
 
@@ -16,7 +16,7 @@ export default function PrivacyPolicy() {
       <section>
         <h3 className="text-base font-semibold text-gray-800 mb-2">1. Who controls your personal data and how to contact us?</h3>
         <p>
-          All data are collected and processed by the administrators of the HDNAdb database, operated by
+          All data are collected and processed by the administrators of the HSeekerDB database, operated by
           the Georgakopoulos-Soares Lab at the University of Texas at Austin.
         </p>
       </section>
@@ -64,12 +64,12 @@ export default function PrivacyPolicy() {
       <section>
         <h3 className="text-base font-semibold text-gray-800 mb-2">5. Will your personal data be transferred to other organisations?</h3>
         <p className="mb-2">
-          Any personal data directly collected by HDNAdb's services are handled by the administrators of
-          HDNAdb exclusively. <strong>There are no transfers to any other organisations whatsoever for
+          Any personal data directly collected by HSeekerDB's services are handled by the administrators of
+          HSeekerDB exclusively. <strong>There are no transfers to any other organisations whatsoever for
           these data</strong>.
         </p>
         <p>
-          Please note that HDNAdb utilizes a number of third-party resources to provide you with the best
+          Please note that HSeekerDB utilizes a number of third-party resources to provide you with the best
           possible experience. These include{' '}
           <a href="https://react.dev/" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">React</a>,{' '}
           <a href="https://fastapi.tiangolo.com/" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">FastAPI</a>,{' '}
@@ -77,7 +77,7 @@ export default function PrivacyPolicy() {
           <a href="https://recharts.org/" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Recharts</a>, and{' '}
           <a href="https://tanstack.com/query" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">TanStack Query</a>.{' '}
           Some of these resources may store cookies and record data to function. The administrators of
-          HDNAdb are <strong>not</strong> responsible for the treatment of any data by these services. You
+          HSeekerDB are <strong>not</strong> responsible for the treatment of any data by these services. You
           are advised to consult the Privacy Policies of each service through their respective web pages.
         </p>
       </section>
@@ -95,11 +95,11 @@ export default function PrivacyPolicy() {
       <section>
         <h3 className="text-base font-semibold text-gray-800 mb-2">7. Cookies Policy</h3>
         <p className="mb-2">
-          HDNAdb uses cookies to achieve functionality and provide you with the best possible experience.
+          HSeekerDB uses cookies to achieve functionality and provide you with the best possible experience.
           Specifically, we use cookies for the following purposes:
         </p>
         <ol className="list-decimal list-inside space-y-1 mb-3">
-          <li>Functionality: we use cookies for the proper functionality of the web services offered by HDNAdb.</li>
+          <li>Functionality: we use cookies for the proper functionality of the web services offered by HSeekerDB.</li>
           <li>Security: we use cookies as part of the security measures aimed at protecting your privacy, and our website and services generally.</li>
           <li>Cookie consent: we use cookies to store your preferences in relation to the use of cookies more generally.</li>
         </ol>
@@ -115,7 +115,7 @@ export default function PrivacyPolicy() {
           <li><a href="https://support.apple.com/guide/safari/manage-cookies-sfri11471/mac" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Apple Safari</a></li>
           <li><a href="https://privacy.microsoft.com/en-us/windows-10-microsoft-edge-and-privacy" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Microsoft Edge</a></li>
         </ol>
-        <p className="mt-3">Blocking <strong>all</strong> cookies will have a negative impact upon the usability of HDNAdb.</p>
+        <p className="mt-3">Blocking <strong>all</strong> cookies will have a negative impact upon the usability of HSeekerDB.</p>
       </section>
 
       {/* Section 8 */}
@@ -163,7 +163,7 @@ export default function PrivacyPolicy() {
           >
             Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
           </a>{' '}
-          license to HDNAdb.
+          license to HSeekerDB.
         </p>
 
         <div className="flex flex-wrap gap-2 items-center">
@@ -208,11 +208,11 @@ export default function PrivacyPolicy() {
 
         <div className="border-t pt-6">
           <h2 className="text-lg font-bold text-gray-800 mb-3">Disclaimer</h2>
-          <p className="mb-2">Please note that the authors and maintainers of HDNAdb:</p>
+          <p className="mb-2">Please note that the authors and maintainers of HSeekerDB:</p>
           <ul className="list-disc list-inside space-y-2">
             <li>make no warranties regarding the correctness of the data, and disclaim liability for damages resulting from its use.</li>
             <li>cannot provide unrestricted permission regarding the use of the data, as some data may be covered by patents or other rights.</li>
-            <li>provide the HDNAdb service for research and informational purposes only. It is not in any way intended to be used as a substitute for professional medical advice, diagnosis, treatment or care.</li>
+            <li>provide the HSeekerDB service for research and informational purposes only. It is not in any way intended to be used as a substitute for professional medical advice, diagnosis, treatment or care.</li>
           </ul>
         </div>
       </div>

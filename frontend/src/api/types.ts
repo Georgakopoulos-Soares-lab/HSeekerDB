@@ -53,6 +53,15 @@ export interface GlobalStats {
   mirror_identity_mean: number
 }
 
+export interface DomainCoverage {
+  domain: string
+  assembly_count: number
+  total_sites: number
+  perfect_sites: number
+  perfect_pct: number
+  arm_length_mean: number | null
+}
+
 export interface ArmLengthBin {
   arm_length: number
   total: number

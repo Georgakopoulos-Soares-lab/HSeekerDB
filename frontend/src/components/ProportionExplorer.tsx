@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchProportionBins } from '../api/queries'
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
 
 type PropKey = 'ga' | 'ct'
@@ -78,7 +78,6 @@ export default function ProportionExplorer() {
                   return isNaN(n) ? String(v) : `${prop.toUpperCase()}% ∈ [${n}%, ${n + 10}%)`
                 }}
               />
-              <Legend verticalAlign="top" wrapperStyle={{ fontSize: 11, paddingBottom: 8 }} />
               <Bar dataKey="count" name="Sites" fill="#6366f1" radius={[3, 3, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>

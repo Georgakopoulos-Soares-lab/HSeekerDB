@@ -252,7 +252,6 @@ export default function StatsDashboard() {
                 ]}
                 labelFormatter={(label) => `Arm length: ${label}–${Number(label) + 9} bp`}
               />
-              <Legend verticalAlign="top" wrapperStyle={{ fontSize: 11, paddingBottom: 8 }} />
               <Bar dataKey="total" name="Sites" fill="#4f46e5" radius={[2, 2, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
@@ -441,7 +440,6 @@ export default function StatsDashboard() {
                   String(name ?? ''),
                 ]}
               />
-              <Legend verticalAlign="top" wrapperStyle={{ fontSize: 11, paddingBottom: 8 }} />
               <Bar dataKey="total" name="Sites" fill="#f59e0b" radius={[3, 3, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>

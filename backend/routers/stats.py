@@ -3,12 +3,16 @@ backend/routers/stats.py
 =========================
 Global and per-assembly analytics endpoints.
 """
+import json
+from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, Query, HTTPException
 
 from backend.db import query_ctx
+from backend.config import settings
 from backend.models.hdna import (
     GlobalStats, ArmLengthBin, SpacerLengthBin, ProportionBin, ChromosomeSummary,
+    DomainCoverage,
 )
 
 router = APIRouter(tags=["stats"])
@@ -56,6 +60,78 @@ def global_stats():
         spacer_length_mean=float(row[8]), total_length_mean=float(row[9]),
         mirror_identity_mean=float(row[10]),
     )
+
+
+# Per-domain mean arm length needs a full hdna_sites×assembly_metadata scan
+# (arm_length is not in any cache table), so the heavy part is computed once and
+# cached to disk beside the DuckDB file — same pattern as the taxonomy tree.
+def _coverage_cache_path() -> Path:
+    return Path(settings.duckdb_path).parent / "coverage_stats.json"
+
+
+def _domain_arm_means() -> dict:
+    """Map domain → mean arm length (heavy GROUP BY over all sites). Cached to disk."""
+    with query_ctx() as conn:
+        rows = conn.execute("""
+            SELECT m.domain, ROUND(AVG(h.arm_length)::DOUBLE, 2) AS arm_mean
+            FROM hdna_sites h
+            JOIN assembly_metadata m ON m.accession = h.assembly_acc
+            WHERE m.domain IS NOT NULL
+            GROUP BY m.domain
+        """).fetchall()
+    return {r[0]: (float(r[1]) if r[1] is not None else None) for r in rows}
+
+
+@router.get("/coverage", response_model=list[DomainCoverage])
+def coverage(rebuild: bool = Query(False, description="Force-recompute the cached per-domain arm-length means")):
+    """Per-domain coverage table: assemblies, sites, perfect repeats, and mean arm length.
+
+    Assembly/site/perfect counts come from `assembly_metadata` ⋈ `assembly_stats_cache`
+    (instant). Mean arm length per domain requires a full-table scan and is cached to
+    disk on first request (pass `?rebuild=1` to recompute). Ordered by site count.
+    """
+    with query_ctx() as conn:
+        try:
+            conn.execute("SELECT 1 FROM assembly_metadata LIMIT 0")
+        except Exception:
+            return []
+        rows = conn.execute("""
+            SELECT m.domain AS domain,
+                   COUNT(*) AS assembly_count,
+                   COALESCE(SUM(s.total_sites), 0)::BIGINT AS total_sites,
+                   COALESCE(SUM(s.perfect_sites), 0)::BIGINT AS perfect_sites
+            FROM assembly_metadata m
+            LEFT JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
+            WHERE m.domain IS NOT NULL
+            GROUP BY m.domain
+            ORDER BY total_sites DESC
+        """).fetchall()
+
+    # Mean arm length per domain — disk-cached (heavy scan).
+    cache = _coverage_cache_path()
+    arm_means: dict = {}
+    if not rebuild and cache.is_file():
+        try:
+            arm_means = json.loads(cache.read_text())
+        except Exception:
+            arm_means = {}
+    if rebuild or not arm_means:
+        try:
+            arm_means = _domain_arm_means()
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(arm_means))
+        except Exception:
+            arm_means = arm_means or {}
+
+    out = []
+    for domain, ac, ts, ps in rows:
+        ts, ps = int(ts), int(ps)
+        out.append(DomainCoverage(
+            domain=domain, assembly_count=int(ac), total_sites=ts, perfect_sites=ps,
+            perfect_pct=round(ps * 100.0 / ts, 4) if ts else 0.0,
+            arm_length_mean=arm_means.get(domain),
+        ))
+    return out
 
 
 @router.get("/by-arm-length", response_model=list[ArmLengthBin])

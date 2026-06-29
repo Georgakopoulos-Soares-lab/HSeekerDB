@@ -2,13 +2,14 @@
 import { Component } from 'react'
 import { useState } from 'react'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
-import { BarChart2, Dna, Search, Globe, RefreshCw, Info, ExternalLink } from 'lucide-react'
+import { BarChart2, Dna, Search, Globe, RefreshCw, Info, ExternalLink, History } from 'lucide-react'
 
 import StatsDashboard from './components/StatsDashboard'
 import AssemblyProfile from './components/AssemblyProfile'
 import SequenceAnalyzer from './components/SequenceAnalyzer'
 import AdvancedSearch from './components/AdvancedSearch'
 import About from './components/About'
+import Changelog from './components/Changelog'
 import PrivacyPolicy from './components/PrivacyPolicy'
 import { fetchEnrichmentProgress } from './api/queries'
 
@@ -30,7 +31,8 @@ const TABS: Tab[] = [
   { id: 'assembly',   label: 'Assembly Browser',    shortLabel: 'Assemblies',  icon: <Globe size={16} />,        description: 'Browse assembly metadata, summaries, H-DNA site rows, and chromosome-level density heatmaps', component: <AssemblyProfile /> },
   { id: 'sequences',  label: 'Sequence Analyzer',   shortLabel: 'Sequences',   icon: <Dna size={16} />,          description: 'Top motifs by H-DNA fraction and substring search',          component: <SequenceAnalyzer /> },
   { id: 'search',     label: 'Advanced Search',     shortLabel: 'Search',      icon: <Search size={16} />,       description: 'Multi-field search with arm length, spacer, and proportion filters, plus full-result export', component: <AdvancedSearch /> },
-  { id: 'about',      label: 'About',               shortLabel: 'About',       icon: <Info size={16} />,         description: 'About the HDNAdb project and the Georgakopoulos-Soares Lab',  component: <About /> },
+  { id: 'about',      label: 'About',               shortLabel: 'About',       icon: <Info size={16} />,         description: 'About the HSeekerDB project and the Georgakopoulos-Soares Lab',  component: <About /> },
+  { id: 'changelog',  label: 'Changelog',           shortLabel: 'Changelog',   icon: <History size={16} />,      description: 'Release history and data provenance',                        component: <Changelog /> },
   { id: 'policy',     label: 'Privacy Policy',      shortLabel: 'Privacy',     icon: <ExternalLink size={16} />, description: 'Privacy policy, data license, and disclaimer',                component: <PrivacyPolicy /> },
 ]
 
@@ -95,7 +97,7 @@ function App() {
                 <Dna size={24} />
               </div>
               <div className="leading-tight">
-                <h1 className="text-lg font-bold tracking-tight">hdnaDB</h1>
+                <h1 className="text-lg font-bold tracking-tight">HSeekerDB</h1>
                 <p className="text-[11px] text-indigo-200">Genome-wide H-DNA &amp; mirror-repeat database</p>
               </div>
             </div>

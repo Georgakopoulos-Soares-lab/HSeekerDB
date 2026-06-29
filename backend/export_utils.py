@@ -63,7 +63,7 @@ def format_export_row(fmt: str, row: tuple) -> str:
             f"left_arm={left_arm};"
             f"right_arm={right_arm}"
         )
-        return f"{seq_id}\tHDNAdb\t{type_}\t{start + 1}\t{end}\t{identity:.4f}\t.\t.\t{attrs}\n"
+        return f"{seq_id}\tHSeekerDB\t{type_}\t{start + 1}\t{end}\t{identity:.4f}\t.\t.\t{attrs}\n"
     return ""
 
 
@@ -77,7 +77,7 @@ def header_text(fmt: str) -> str:
         )
     if fmt == "gff3":
         return (
-            "##gff-version 3\n# source=HDNAdb\n"
+            "##gff-version 3\n# source=HSeekerDB\n"
             "# columns: seqid source type start end score strand phase attributes\n"
         )
     return ""

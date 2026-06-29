@@ -1,7 +1,9 @@
 // src/components/About.tsx
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ExternalLink, Dna, Database, Users, BookOpen, Sparkles, FolderTree } from 'lucide-react'
-import { fetchGlobalStats, fetchTaxonomySummary } from '../api/queries'
+import { ExternalLink, Dna, Database, Users, BookOpen, Sparkles, FolderTree, Download, BarChart3 } from 'lucide-react'
+import { fetchGlobalStats, fetchTaxonomySummary, fetchCoverage, exportAdvanced } from '../api/queries'
+import { downloadBlob } from '../api/download'
 
 const DOMAIN_COLORS: Record<string, string> = {
   Bacteria: '#4f46e5', Viruses: '#ef4444', Eukaryota: '#10b981', Archaea: '#f59e0b',
@@ -23,6 +25,23 @@ export default function About() {
     queryKey: ['taxSummary', 'domain', {}, 10],
     queryFn: () => fetchTaxonomySummary('domain', {}, 10),
   })
+  const { data: coverage } = useQuery({ queryKey: ['coverage'], queryFn: fetchCoverage })
+
+  // Per-domain bulk download — streams a gzipped TSV filtered to one domain.
+  const [downloading, setDownloading] = useState<string | null>(null)
+  const downloadDomain = async (domain: string) => {
+    setDownloading(domain)
+    try {
+      const blob = await exportAdvanced(
+        { taxonomy: [{ rank: 'domain', value: domain, negate: false }] },
+        'tsv',
+        true,
+      )
+      downloadBlob(blob, `hseekerdb_${domain.toLowerCase()}.tsv.gz`)
+    } finally {
+      setDownloading(null)
+    }
+  }
 
   const totalAssemblies = (domains ?? []).reduce((s, d) => s + d.assembly_count, 0)
 
@@ -35,9 +54,9 @@ export default function About() {
           <Dna size={28} className="text-indigo-600" />
         </div>
         <div>
-          <h2 className="text-xl font-bold text-indigo-900 mb-1">H-DNA Mirror Repeat Database (HDNAdb)</h2>
+          <h2 className="text-xl font-bold text-indigo-900 mb-1">HSeekerDB — H-DNA Sequence Database</h2>
           <p className="text-sm leading-relaxed">
-            HDNAdb is an open-access resource cataloguing H-DNA-forming homopurine/homopyrimidine
+            HSeekerDB is an open-access resource cataloguing H-DNA-forming homopurine/homopyrimidine
             mirror-repeat sequences detected genome-wide across all domains of life. It is one of the
             largest curated repositories of non-B DNA loci to date — over a billion candidate sites
             with full taxonomic context, sequence-level search, and built-in triplex scoring.
@@ -126,6 +145,84 @@ export default function About() {
         </section>
       )}
 
+      {/* Coverage statistics table (per-domain) */}
+      {coverage && coverage.length > 0 && (
+        <section>
+          <div className="flex items-center gap-2 mb-3">
+            <BarChart3 size={18} className="text-indigo-500" />
+            <h3 className="text-lg font-semibold text-gray-800">Coverage statistics</h3>
+          </div>
+          <p className="text-sm leading-relaxed mb-3">
+            Database content by domain of life — assemblies, mirror-repeat sites, perfect
+            (100%-identity) repeats, and mean arm length.
+          </p>
+          <div className="overflow-x-auto rounded-xl border border-gray-200">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-gray-500 text-xs uppercase tracking-wide">
+                <tr>
+                  <th className="text-left font-semibold px-3 py-2">Domain</th>
+                  <th className="text-right font-semibold px-3 py-2">Assemblies</th>
+                  <th className="text-right font-semibold px-3 py-2">Sites</th>
+                  <th className="text-right font-semibold px-3 py-2">Perfect</th>
+                  <th className="text-right font-semibold px-3 py-2">Perfect %</th>
+                  <th className="text-right font-semibold px-3 py-2">Mean arm (bp)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {coverage.map((c) => (
+                  <tr key={c.domain} className="hover:bg-indigo-50/30">
+                    <td className="px-3 py-2 font-medium text-gray-700">
+                      <span className="inline-flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: DOMAIN_COLORS[c.domain] ?? '#6366f1' }} />
+                        {c.domain}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-600">{nf(c.assembly_count)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-600">{nf(c.total_sites)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-600">{nf(c.perfect_sites)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-600">{c.perfect_pct.toFixed(2)}%</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-600">{c.arm_length_mean != null ? c.arm_length_mean.toFixed(1) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Bulk downloads (per-domain, streamed) */}
+      {coverage && coverage.length > 0 && (
+        <section>
+          <div className="flex items-center gap-2 mb-3">
+            <Download size={18} className="text-indigo-500" />
+            <h3 className="text-lg font-semibold text-gray-800">Bulk downloads</h3>
+          </div>
+          <p className="text-sm leading-relaxed mb-3">
+            Download all sites for a domain as a gzipped TSV (16 columns: coordinates, arms,
+            spacer, composition, mirror identity, perfect flag). Files stream on demand — no
+            pre-packaged dumps. For custom filters, use the Advanced Search → Export tab.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {coverage.map((c) => (
+              <button
+                key={c.domain}
+                type="button"
+                onClick={() => downloadDomain(c.domain)}
+                disabled={downloading !== null}
+                className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
+              >
+                <Download size={14} className={downloading === c.domain ? 'animate-pulse' : ''} />
+                {c.domain}
+                <span className="text-xs text-indigo-400">{nf(c.total_sites)} sites</span>
+              </button>
+            ))}
+          </div>
+          {downloading && (
+            <p className="text-xs text-gray-400 mt-2">Preparing {downloading} export… large domains may take a while.</p>
+          )}
+        </section>
+      )}
+
       {/* Triplex scoring callout */}
       <section className="bg-indigo-50/60 rounded-xl p-5 border border-indigo-100">
         <div className="flex items-center gap-2 mb-2">
@@ -147,7 +244,7 @@ export default function About() {
           <h3 className="text-lg font-semibold text-gray-800">Our Team</h3>
         </div>
         <p className="text-sm leading-relaxed mb-4">
-          HDNAdb is developed and maintained by the{' '}
+          HSeekerDB is developed and maintained by the{' '}
           <strong>Georgakopoulos-Soares Lab</strong> at the{' '}
           <strong>University of Texas at Austin</strong>. Our group studies non-B DNA structures,
           repetitive elements, and genome instability — how sequence context shapes chromatin
@@ -168,8 +265,8 @@ export default function About() {
       <section className="border-t pt-6">
         <h3 className="text-base font-semibold text-gray-800 mb-2">How to cite</h3>
         <p className="text-sm leading-relaxed text-gray-600">
-          If you use HDNAdb in your research, please cite:&nbsp;
-          <span className="italic">Georgakopoulos-Soares Lab, University of Texas at Austin (2026). HDNAdb — H-DNA Mirror Repeat Database.</span>
+          If you use HSeekerDB in your research, please cite:&nbsp;
+          <span className="italic">Georgakopoulos-Soares Lab, University of Texas at Austin (2026). HSeekerDB — a database of H-DNA sequences across organismal genomes.</span>
         </p>
       </section>
 
