@@ -58,7 +58,7 @@ export default function About() {
           <p className="text-sm leading-relaxed">
             HSeekerDB is an open-access resource cataloguing H-DNA-forming homopurine/homopyrimidine
             mirror-repeat sequences detected genome-wide across all domains of life. It is one of the
-            largest curated repositories of non-B DNA loci to date — over a billion candidate sites
+            largest curated repositories of non-B DNA loci to date — over 600 million candidate sites
             with full taxonomic context, sequence-level search, and built-in triplex scoring.
           </p>
         </div>

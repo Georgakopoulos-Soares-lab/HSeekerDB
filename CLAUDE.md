@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-HDNAdb is a genomic database and web app for exploring H-DNA (triplex DNA) mirror-repeat sites. It holds **89M genomic sites** across **144K assemblies** (NCBI GCA format), with pre-computed density windows across 52M rows. The stack: DuckDB (OLAP backend) + FastAPI + React 19 + Vite.
+HDNAdb (public name **HSeekerDB**) is a genomic database and web app for exploring H-DNA (triplex DNA) mirror-repeat sites. The current dataset (Oct-2026 export) holds **622,480,159 sites** across **173,551 assemblies** (NCBI GCA/GCF), 2.85M sequences, with per-assembly and global pre-aggregated cache tables. The stack: DuckDB 0.10.3 (OLAP backend) + FastAPI + React 19 + Vite.
 
 **Production URL:** `https://hdnadb.com` (Cloudflare tunnel → local uvicorn on port 8000)
 
@@ -36,7 +36,7 @@ cd frontend && npm run build                 # output: frontend/dist/
 pytest                                       # from repo root
 
 # Pipeline: full ingest from TSV
-python -m pipeline.ingest                    # ~4–8 min for 89M rows
+uv run --python 3.11 --with 'duckdb==0.10.3' python pipeline/ingest_hdna_2026.py build   # current dataset build (see pipeline/ingest_hdna_2026.py docstring)
 python -m pipeline.enrich_assemblies        # NCBI metadata
 ```
 
@@ -48,43 +48,35 @@ Backend serves the compiled frontend at all non-API routes (catch-all `/{full_pa
 
 ## Database Schema
 
-DB file: `data/db/hdnadb.duckdb` (read-only in API, written only by pipeline)
-Schema SQL: `pipeline/schema.sql`
+Live DB: `hdnadb_extractions.duckdb` (path from `DUCKDB_PATH`; prod `/data/hdnadb_extractions.duckdb` on the Railway volume). Read-only in the API; written only by the pipeline, with **duckdb==0.10.3** (a newer DuckDB writes a format 0.10.3 cannot open).
+Current DDL: [`pipeline/schema_current.sql`](pipeline/schema_current.sql) (generated from the live file). `pipeline/schema.sql` is the **legacy** pre-June-2026 model (`is_hdna`, `arm_sequence`, …) kept only for `pipeline/ingest.py` — do not use it to reason about the deployed DB.
 
-### `hdna_sites` — 89M rows (core table)
+### `hdna_sites` — 622,480,159 rows (core table; every row is a mirror repeat)
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | BIGINT PK | Synthetic row ID for cursor pagination |
+| `id` | UINTEGER | Dense 1..N row number (cursor-pagination key; no PK constraint) |
+| `assembly_acc` | VARCHAR | e.g. `GCA_000003025.7`; rows are **clustered by assembly** → `assembly_acc = ?` prunes via zone maps |
 | `seq_id` | VARCHAR | NCBI sequence accession, e.g. `CM000812.6` |
-| `start` | INTEGER | 0-based — **RESERVED WORD: always quote `"start"`** |
-| `end` | INTEGER | **RESERVED WORD: always quote `"end"`** |
-| `arm_sequence` | VARCHAR | DNA sequence of one mirror-repeat arm |
-| `arm_length` | SMALLINT | Range 10–13216, avg ≈ 14.6 bp |
-| `spacer_sequence` | VARCHAR | NULL when original value was `.` |
-| `spacer_length` | TINYINT | Range 0–7 |
+| `start` / `end` | UINTEGER | **RESERVED WORDS: always quote `"start"`, `"end"`** |
+| `left_arm` / `right_arm` | VARCHAR | Arm sequences (stored lowercase) |
+| `arm_length` | USMALLINT | 10–2000 bp |
+| `spacer_sequence` | VARCHAR | NULL when the source value was `.` |
+| `spacer_length` | UTINYINT | 0–10 |
 | `full_sequence` | VARCHAR | Complete site sequence |
-| `sequence_length` | SMALLINT | Total site length |
-| `assembly_acc` | VARCHAR | FK → `assemblies.accession` e.g. `GCA_000003025.7` |
-| `is_run` | BOOLEAN | Homopolymer run flag (all False in current dataset) |
-| `ga_proportion` | FLOAT | G+A fraction (0.0–1.0) |
-| `gt_proportion` | FLOAT | G+T fraction |
-| `at_proportion` | FLOAT | A+T fraction |
-| `is_hdna` | TINYINT | **1 = H-DNA site, 0 = non-H-DNA**; ~13.6M of 89M are 1 |
+| `total_length` | USMALLINT | Total site length |
+| `ga_pct` / `ct_pct` | FLOAT | Composition, **0–100** |
+| `mirror_identity` | FLOAT | % identity between arms |
+| `is_perfect` | BOOLEAN | 100%-identity mirror repeat (12,687 rows) |
 
-### `assemblies` — 144K rows
+### Other tables
+- `assembly_metadata` — 195,246 rows: NCBI metadata + 8 taxonomic ranks (`domain`…`species`; `class`/`order` are reserved → quote). **Contains ~21.7K assemblies with no sites in the current data (orphans).**
+- `assembly_stats_cache` — 173,551 rows: per-assembly `total_sites`, `perfect_sites`, `unique_chromosomes`. This is the authoritative list of assemblies that *have* sites.
+- `assemblies` (accession list), `global_stats_cache` (1 row), `arm_length_dist_cache`, `spacer_length_dist_cache`, `proportion_dist_cache`.
+- There is **no** `hdna_density_windows` / `chromosomes` table and **no** `is_hdna` column in the current DB.
 
-Key columns: `accession` (PK), `refseq_accession`, `assembly_name`, `organism_name`, `common_name`, `tax_id`, `species_tax_id`, `assembly_level`, `assembly_status`, `release_date`, `total_length`, `ungapped_length`, `num_chromosomes`, `num_scaffolds`, `num_contigs`, `scaffold_n50`, `scaffold_l50`, `contig_n50`, `contig_l50`, `gc_percent`, `annotation_source`, `gene_count_total`, `gene_count_protein`, `bioproject`, `biosample`, `infraspecific_name`, `fetched_at`
-
-### `hdna_density_windows` — 52M rows (pre-aggregated)
-
-Key columns: `assembly_acc`, `seq_id`, `window_start`, `window_end`, `window_size` (PK together), `total_sites`, `hdna_sites`, `hdna_density`, `avg_ga_prop`, `avg_gt_prop`, `avg_at_prop`
-
-Window sizes: **1000, 100000, 1000000** — always filter by `window_size`.
-
-### `chromosomes` — sparse (populated per assembly by enrich script)
-
-Columns: `seq_id` (PK), `assembly_acc` (PK), `ucsc_name`, `ensembl_name`, `chromosome_role`, `length`
+### Cache files beside the DB (keyed on the directory, NOT the DB file)
+`<db dir>/taxonomy_tree.json` and `<db dir>/coverage_stats.json`. They go stale after a DB swap — regenerate (see DEPLOY.md "Refreshing the dataset").
 
 ---
 
@@ -95,12 +87,15 @@ Columns: `seq_id` (PK), `assembly_acc` (PK), `ucsc_name`, `ensembl_name`, `chrom
 SELECT id, seq_id, "start", "end" FROM hdna_sites WHERE assembly_acc = ?
 ```
 
-**Cursor-based pagination only (never OFFSET on 89M rows):**
+**Use `col = ?`, never `col IN (?)`, for a single value on `hdna_sites`.** DuckDB 0.10.x does not zone-map-prune `IN (single_param)`: `assembly_acc IN (?)` scans all ~620M rows (20–50 s, 4–14 GB RAM → OOM-kills the 2 GB prod container) while `assembly_acc = ?` takes ~0.05 s / ~0.1 GB. `backend/routers/search.py::_match_any` encodes this; reuse it.
+
+**Cursor-based pagination only (never OFFSET on ~620M rows):**
 ```sql
 WHERE id > ?  -- cursor value
 ORDER BY id
 LIMIT 1000
 ```
+(`/search/advanced` deliberately omits ORDER BY and sorts the small page in Python. Taxonomy filters are first resolved to assemblies (`search.py::_taxonomy_accessions`) so the site scan skips the metadata join, which loses scan order and, on a pruned single assembly, builds its hash table on the site rows. Only a broad taxonomy-only search keeps the join, and it re-reads the page bounded by `id <= max(page ids)` with ORDER BY.)
 
 **Parameterized queries only — never f-string user input into SQL:**
 ```python
@@ -108,23 +103,21 @@ conn.execute(sql, [param1, param2])   # correct
 conn.execute(f"... WHERE x = {val}")  # NEVER do this
 ```
 
-**H-DNA only filter:** `WHERE is_hdna = 1`
+**Perfect repeats only:** `WHERE is_perfect`
 
 **Case-insensitive search:** `WHERE organism_name ILIKE ?` with `'%term%'` placeholder
 
-**Join sites → assemblies:**
+**Taxonomy aggregates count assemblies that HAVE sites** — INNER JOIN the stats cache (a LEFT JOIN would count the orphan metadata rows):
 ```sql
-FROM hdna_sites h LEFT JOIN assemblies a ON h.assembly_acc = a.accession
+FROM assembly_metadata m JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
 ```
 
-**Aggregate per assembly:**
+**Join sites → metadata:**
 ```sql
-SELECT h.assembly_acc,
-       SUM(h.is_hdna)::INTEGER AS hdna_count,
-       COUNT(*) AS total_sites,
-       ROUND(SUM(h.is_hdna) * 100.0 / COUNT(*), 4) AS hdna_prevalence
-FROM hdna_sites h GROUP BY h.assembly_acc
+FROM hdna_sites h LEFT JOIN assembly_metadata m ON h.assembly_acc = m.accession
 ```
+
+**Resource limits:** `backend/db.py` caps DuckDB memory/threads and sets a local spill dir. In a container with a cgroup memory limit it auto-uses 60% of that limit and ≤4 threads (DuckDB itself sizes from the *host* RAM and would otherwise get the container OOM-killed). Override with `DUCKDB_MEMORY_LIMIT` / `DUCKDB_THREADS` / `DUCKDB_TEMP_DIR`. Do not add scans that need the whole table in memory.
 
 ---
 
@@ -141,7 +134,8 @@ with query_ctx() as conn:
 Never open a DuckDB connection directly. All connections are read-only thread-local (`backend/db.py`).
 
 **Config:** `backend/config.py` — pydantic-settings, reads `.env`. Key settings:
-- `duckdb_path` (default: `data/db/hdnadb.duckdb`)
+- `duckdb_path` (env `DUCKDB_PATH`)
+- `duckdb_memory_limit`, `duckdb_threads`, `duckdb_temp_dir` (empty/0 = auto; see Resource limits)
 - `ncbi_api_key`, `ncbi_email`
 - `default_page_size=1000`, `max_page_size=5000`, `export_chunk_size=10_000`
 
@@ -166,27 +160,26 @@ All fields that can be NULL → `Optional[T] = None`. Use `from __future__ impor
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/assemblies/` | List assemblies; `search`, `limit`, `offset` params |
+| GET | `/assemblies/` | List assemblies (assemblies with sites); `search`, taxonomy filters (`domain`…`species`), `limit`, `offset` |
 | GET | `/assemblies/levels` | Distinct assembly levels with counts |
-| GET | `/assemblies/{accession}` | Full metadata + HDNA stats |
-| GET | `/assemblies/{accession}/chromosomes` | Per-chromosome HDNA stats |
-| GET | `/regions/` | Paginated sites; `assembly`, `seq_id`, `start`, `end`, `is_hdna`, `min_arm`, `max_arm`, `min_spacer`, `max_spacer`, `min_ga/gt/at`, `max_ga/gt/at`, `limit`, `cursor` |
+| GET | `/assemblies/autocomplete` | Accession / organism typeahead; `q` |
+| GET | `/assemblies/chromosomes-autocomplete` | Scoped seq_id typeahead; `assembly` (repeatable), `q` |
+| GET | `/assemblies/taxonomy/values` · `/summary` · `/hierarchy` · `/tree` | Taxonomy dropdowns / aggregates / nested tree (`/tree?rebuild=1` regenerates the cache file) |
+| GET | `/assemblies/{accession}` | Full metadata + site stats (404 if the assembly has no sites) |
+| GET | `/assemblies/{accession}/chromosomes` | Per-chromosome stats |
+| GET | `/regions/` | Paginated sites; `assembly` (required), `seq_id`, `start`, `end`, `is_perfect`, `min_arm`, `max_arm`, `min_spacer`, `max_spacer`, `min_ga/ct`, `max_ga/ct`, `min_identity`, `max_identity`, `limit`, `cursor` |
 | GET | `/regions/{id}` | Single site by ID |
-| GET | `/regions/density/windows` | Density windows; `assembly`, `seq_id`, `window_size` |
-| GET | `/regions/by-chromosome/summary` | Per-chromosome aggregate; `assembly` |
-| GET | `/stats/global` | Global counts, HDNA prevalence, arm/spacer stats |
-| GET | `/stats/by-arm-length` | Arm-length histogram; `assembly`, `bin_size` |
-| GET | `/stats/by-spacer-length` | Spacer-length distribution |
-| GET | `/stats/proportions` | GA/GT/AT bins split by H-DNA class; `proportion` |
-| GET | `/stats/chromosome-profile` | Per-chromosome HDNA stats; `assembly` |
-| GET | `/stats/enrichment-progress` | NCBI enrichment status `{total, enriched, pct}` |
-| GET | `/stats/ks-test` | KS test (D-statistic, p-value) for metric distributions |
-| GET | `/sequences/motif-frequency` | Top-N arm motifs by HDNA fraction; `top_n` |
-| GET | `/sequences/search-motif` | Substring/regex motif search; `pattern`, `mode`, `cursor`, `limit` |
-| GET | `/sequences/search-motif/export` | Stream motif search results; `fmt`, `gz` |
-| GET | `/sequences/motif-logo` | PWM for sequence logo; `arm_length`, `hdna_only`, `max_seqs` |
-| POST | `/search/advanced` | Multi-field search (body: `AdvancedSearchRequest`) |
+| GET | `/regions/density/windows` · `/regions/by-chromosome/summary` | Density windows / per-chromosome aggregate; `assembly` |
+| GET | `/stats/global` | Global counts and arm/spacer statistics (from `global_stats_cache`) |
+| GET | `/stats/coverage` | Per-domain coverage table (`?rebuild=1` recomputes the cached arm-length means — heavy full scan) |
+| GET | `/stats/by-arm-length` · `/by-spacer-length` · `/proportions` | Histograms (global ones served from cache tables) |
+| GET | `/stats/by-assembly-level` · `/chromosome-profile` · `/enrichment-progress` | Level breakdown / per-chromosome profile / enrichment status |
+| GET | `/sequences/motif-frequency` | Top-N arm motifs (`assembly` is required when the dataset is > 50M sites; not called by the UI) |
+| GET | `/sequences/search-motif` · `/search-motif/export` | Substring/regex motif search (cursor-paginated) / streamed export |
+| GET | `/sequences/motif-logo` | PWM for the sequence logo |
+| POST | `/search/advanced` | Multi-field search (body: `AdvancedSearchRequest`; ≥1 filter required) |
 | POST | `/search/export` | Stream filtered export; `fmt` (tsv/bed/bed6/fasta/gff3), `gz` (bool) |
+| GET | `/scoring/tools` · POST `/scoring/annotate` | Triplex scoring tools / annotate a page of sequences |
 | GET | `/health` | Returns `{"status": "ok"}` |
 
 ---
@@ -255,7 +248,8 @@ const { data, isLoading, isError, refetch } = useQuery({
 ## Pipeline
 
 `pipeline/` — runs once to build the database:
-- `pipeline/ingest.py` — TSV → DuckDB import (12 GB TSV, DuckDB parallel CSV reader, ~4–8 min)
+- `pipeline/ingest_hdna_2026.py` — **current** build: reads `data/HDNA_database_10_18_2026_updated.tsv.gz` directly (no decompression), writes a schema-identical DB; commands `sample|build|caches|verify` (needs duckdb==0.10.3)
+- `pipeline/ingest.py` — LEGACY TSV → DuckDB import for the pre-June-2026 `is_hdna` model (uses `schema.sql`)
 - `pipeline/enrich_assemblies.py` — NCBI Datasets API v2 → populates `assemblies` and `chromosomes` tables (rate-limited, uses `.env` for `NCBI_API_KEY`)
 - `pipeline/ingest_extractions.py` — alternate ingest path
 - `pipeline/schema.sql` — canonical table definitions

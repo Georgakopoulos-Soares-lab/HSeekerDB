@@ -125,6 +125,19 @@ def _seed_db(conn: duckdb.DuckDBPyConnection) -> None:
     """)
     conn.execute("INSERT INTO assemblies VALUES ('GCA_000003025.7'), ('GCA_000001405.29')")
 
+    # Orphan: metadata for an assembly that has NO sites in the current dataset
+    # (as left behind after a dataset refresh). It must never be counted by the
+    # taxonomy / coverage / levels aggregates — see TestOrphanMetadata.
+    conn.execute("""
+        INSERT INTO assembly_metadata
+            (accession, organism_name, assembly_level, domain, kingdom, phylum,
+             "class", "order", family, genus, species)
+        VALUES
+            ('GCA_999999999.1', 'Orphanus absentis', 'Scaffold', 'Archaea', 'Orphanota',
+             'Orphanophyta', 'Orphanopsida', 'Orphanales', 'Orphanaceae', 'Orphanus',
+             'Orphanus absentis')
+    """)
+
     # Taxonomic lineage (matches the add_assembly_taxonomy migration output).
     conn.execute("""
         UPDATE assembly_metadata SET

@@ -20,6 +20,19 @@ class Settings(BaseSettings):
     # Extra CORS origins (comma-separated) appended to the built-in defaults.
     cors_origins: str = ""
 
+    # DuckDB resource limits. DuckDB sizes itself from the *host's* RAM/cores and
+    # ignores container (cgroup) limits, so on a small container one big scan gets
+    # the process OOM-killed. Empty / 0 = auto: when a cgroup memory limit is
+    # detected, use ~60% of it and at most 4 threads; otherwise leave DuckDB's
+    # defaults (local dev on a big machine). Override with DUCKDB_MEMORY_LIMIT
+    # (e.g. "1500MB") / DUCKDB_THREADS.
+    duckdb_memory_limit: str = ""
+    duckdb_threads: int = 0
+    # Where DuckDB spills when a query exceeds duckdb_memory_limit. Empty = a
+    # directory under the system temp dir (container-local disk, never the
+    # persistent data volume).
+    duckdb_temp_dir: str = ""
+
     # API tunables
     default_page_size: int = 1000
     max_page_size: int = 5000

@@ -96,34 +96,43 @@ def stream_export(
     Both paths stream incrementally — the gzip path uses an incremental zlib
     compressor (gzip framing via wbits=31) so nothing is buffered in full and the
     download starts immediately. Rows are joined per batch -> one encode per chunk.
-    """
-    conn = get_conn()
-    cur = conn.execute(sql, params)
-    head = header_text(fmt)
 
-    if gz:
-        comp = zlib.compressobj(6, zlib.DEFLATED, 31)  # 31 = 16 + MAX_WBITS -> gzip
-        out = comp.compress(head.encode("utf-8"))
-        if out:
-            yield out
-        while True:
-            batch = cur.fetchmany(chunk_size)
-            if not batch:
-                break
-            data = "".join(format_export_row(fmt, r) for r in batch).encode("utf-8")
-            out = comp.compress(data)
+    The query runs on a private cursor, not the thread-local connection itself:
+    Starlette advances a sync generator on arbitrary threadpool threads, and
+    DuckDB's `conn.execute()` returns the connection, so any later request that
+    reuses the originating thread's connection would replace this export's
+    pending result mid-stream (truncated / foreign rows in the download).
+    """
+    cur = get_conn().cursor()
+    try:
+        cur.execute(sql, params)
+        head = header_text(fmt)
+
+        if gz:
+            comp = zlib.compressobj(6, zlib.DEFLATED, 31)  # 31 = 16 + MAX_WBITS -> gzip
+            out = comp.compress(head.encode("utf-8"))
             if out:
                 yield out
-        tail = comp.flush()
-        if tail:
-            yield tail
-    else:
-        yield head.encode("utf-8")
-        while True:
-            batch = cur.fetchmany(chunk_size)
-            if not batch:
-                break
-            yield "".join(format_export_row(fmt, r) for r in batch).encode("utf-8")
+            while True:
+                batch = cur.fetchmany(chunk_size)
+                if not batch:
+                    break
+                data = "".join(format_export_row(fmt, r) for r in batch).encode("utf-8")
+                out = comp.compress(data)
+                if out:
+                    yield out
+            tail = comp.flush()
+            if tail:
+                yield tail
+        else:
+            yield head.encode("utf-8")
+            while True:
+                batch = cur.fetchmany(chunk_size)
+                if not batch:
+                    break
+                yield "".join(format_export_row(fmt, r) for r in batch).encode("utf-8")
+    finally:
+        cur.close()
 
 
 def export_filename(fmt: str, gz: bool, prefix: str = "hdna_export") -> str:

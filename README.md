@@ -30,10 +30,10 @@ organisms from every domain of life.
 
 | | |
 |---|---:|
-| **Mirror-repeat sites** | 1,082,810,878 |
-| **Perfect repeats** (100% mirror identity) | 554,305 |
-| **Genome assemblies** (NCBI GCA/GCF) | 163,364 |
-| **Unique sequences** (chromosomes/scaffolds) | 266,335 |
+| **Mirror-repeat sites** | 622,480,159 |
+| **Perfect repeats** (100% mirror identity) | 12,687 |
+| **Genome assemblies** (NCBI GCA/GCF) | 173,551 |
+| **Unique sequences** (chromosomes/scaffolds) | 2,853,006 |
 | **Domains of life** | Bacteria · Viruses · Eukaryota · Archaea |
 
 > HSeekerDB transforms H-DNA prediction from a custom computational task into a
@@ -62,7 +62,7 @@ pip install hseeker
 
 ## Features
 
-- **Genome-scale discovery** — query any of 163K assemblies for mirror-repeat loci with
+- **Genome-scale discovery** — query any of 174K assemblies for mirror-repeat loci with
   sequence-level features: arm architecture, motif length, spacer, and GA/CT composition.
 - **Comparative analysis** — distributions across organisms, taxonomic groups, and
   assemblies, with a drill-down taxonomic treemap (domain → genus).
@@ -90,7 +90,7 @@ Base URL: **`https://hdnadb.com/api/v1`** · Interactive docs: **[`/docs`](https
 | GET | `/regions/?assembly=` | Paginated sites (cursor) with 12+ filters |
 | GET | `/regions/{id}` | A single site by id |
 | GET | `/sequences/search-motif` | Per-field motif search (contains/starts/ends/regex + NOT) |
-| GET | `/sequences/motif-frequency` | Top arm motifs by frequency |
+| GET | `/sequences/motif-frequency` | Top arm motifs by frequency (`assembly` required on the full dataset) |
 | POST | `/search/advanced` | Multi-field search (JSON body) |
 | POST | `/search/export` | Streaming export (TSV/BED/BED6/FASTA/GFF3, `gz=true`) |
 | GET | `/scoring/tools` | Available triplex-scoring engines |
@@ -131,7 +131,7 @@ workflow — live in **[`examples/`](examples/)**.
 conda env create -f environment.yml && conda activate hdnadb
 # or: python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
 
-# 2. Place the DB at data/db/hdnadb_extractions.duckdb  (gitignored, ~42 GB)
+# 2. Place the DB at data/db/hdnadb_extractions.duckdb  (gitignored, ~26 GB)
 
 # 3. Backend  (port 8000)
 uvicorn backend.main:app --reload
@@ -156,7 +156,7 @@ Tests: `pytest` (from repo root) — 100 tests.
 
 | Layer | Tech |
 |---|---|
-| Storage | DuckDB 0.10.3 (~42 GB OLAP file, gitignored) |
+| Storage | DuckDB 0.10.3 (~26 GB OLAP file, gitignored) |
 | Backend | FastAPI + uvicorn, Python 3.11 |
 | Frontend | React 19 · TypeScript · Vite · Tailwind CSS v4 · TanStack Query v5 · Recharts · D3 |
 | Scoring | HSeeker (PyPI) · Triplexator (C++) · Bioconductor `triplex` (R) |
@@ -166,13 +166,13 @@ Tests: `pytest` (from repo root) — 100 tests.
 
 ## Database schema
 
-Canonical DDL: [`pipeline/schema.sql`](pipeline/schema.sql).
+Current DDL: [`pipeline/schema_current.sql`](pipeline/schema_current.sql) (generated from the live DB; `pipeline/schema.sql` is the legacy pre-2026 model).
 
 | Table | Rows | Notes |
 |---|---:|---|
-| `hdna_sites` | 1.08 B | Core sites. `start`/`end` are DuckDB reserved words → always double-quote |
-| `assembly_metadata` | 163 K | NCBI metadata + 8 taxonomic ranks (domain→species) |
-| `assembly_stats_cache` | 163 K | Per-assembly site/perfect counts (instant aggregates) |
+| `hdna_sites` | 622 M | Core sites. `start`/`end` are DuckDB reserved words → always double-quote |
+| `assembly_metadata` | 195 K | NCBI metadata + 8 taxonomic ranks (domain→species); includes ~21.7 K assemblies absent from the current dataset |
+| `assembly_stats_cache` | 174 K | Per-assembly site/perfect counts (instant aggregates) |
 | `global_stats_cache` | 1 | Precomputed dataset-wide aggregates |
 
 Each site: `left_arm` / `right_arm`, optional `spacer_sequence`, `full_sequence`,
@@ -180,14 +180,14 @@ Each site: `left_arm` / `right_arm`, optional `spacer_sequence`, `full_sequence`
 `mirror_identity` (90–100), and `is_perfect` (100%-identity flag).
 
 **SQL rules:** quote `"start"`/`"end"`; use cursor pagination (`WHERE id > ? LIMIT N`),
-never `OFFSET` on a billion rows; omit `ORDER BY` on full scans (streaming is ~1000× faster);
+never `OFFSET` on hundreds of millions of rows; omit `ORDER BY` on full scans (streaming is ~1000× faster);
 all DB access through `query_ctx()` (thread-local, read-only).
 
 ---
 
 ## Deployment
 
-Production runs on Railway via the multi-stage [`Dockerfile`](Dockerfile); the 42 GB
+Production runs on Railway via the multi-stage [`Dockerfile`](Dockerfile); the ~26 GB
 DuckDB file is **not** in the image — [`entrypoint.sh`](entrypoint.sh) downloads it onto a
 mounted volume on first boot, then runs the taxonomy migration in the background while
 uvicorn serves immediately. Full runbook: **[`DEPLOY.md`](DEPLOY.md)**.

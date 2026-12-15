@@ -234,7 +234,7 @@ export default function AssemblyProfile() {
       minKey: 'min_arm',
       maxKey: 'max_arm',
       min: 0,
-      max: 505,
+      max: 2000,
     },
     {
       id: 'spacer_length',

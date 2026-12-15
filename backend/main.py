@@ -50,7 +50,7 @@ TAGS_METADATA = [
         "description": (
             "Retrieve individual H-DNA candidate sites (mirror repeats) by assembly, "
             "sequence, and coordinate range. Cursor-paginated for stable streaming over "
-            "the full 1.08-billion-row table."
+            "the full 622-million-row table."
         ),
     },
     {

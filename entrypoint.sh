@@ -3,7 +3,7 @@
 # Boot script.
 #
 # CRITICAL: uvicorn starts FIRST so /health answers immediately. The slow,
-# DB-dependent work (42GB DB download + taxonomy migration) runs in the
+# DB-dependent work (~26GB DB download + taxonomy migration) runs in the
 # BACKGROUND and is non-fatal — otherwise Railway's healthcheck times out
 # while the migration grinds (it never reaches `exec uvicorn`).
 #

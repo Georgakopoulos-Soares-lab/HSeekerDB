@@ -101,7 +101,7 @@ def coverage(rebuild: bool = Query(False, description="Force-recompute the cache
                    COALESCE(SUM(s.total_sites), 0)::BIGINT AS total_sites,
                    COALESCE(SUM(s.perfect_sites), 0)::BIGINT AS perfect_sites
             FROM assembly_metadata m
-            LEFT JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
+            JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
             WHERE m.domain IS NOT NULL
             GROUP BY m.domain
             ORDER BY total_sites DESC
@@ -245,15 +245,21 @@ def proportion_distribution(
 
 @router.get("/by-assembly-level")
 def stats_by_assembly_level():
-    """Site counts grouped by assembly quality level."""
-    sql = """
-        WITH asm AS (
+    """Site counts grouped by assembly quality level.
+
+    Per-assembly totals come from assembly_stats_cache (instant); the live
+    GROUP BY over every site is only a fallback for a DB without the cache.
+    """
+    live_asm = """
             SELECT assembly_acc,
                    COUNT(*) AS total_sites,
                    SUM(is_perfect::INT)::INTEGER AS perfect_sites
             FROM hdna_sites
             GROUP BY assembly_acc
-        )
+    """
+    cached_asm = "SELECT assembly_acc, total_sites, perfect_sites FROM assembly_stats_cache"
+    sql = """
+        WITH asm AS ({asm})
         SELECT COALESCE(m.assembly_level, 'Unknown') AS assembly_level,
                COUNT(*) AS assembly_count,
                SUM(a.total_sites)::BIGINT AS total_sites,
@@ -265,7 +271,10 @@ def stats_by_assembly_level():
         ORDER BY total_sites DESC
     """
     with query_ctx() as conn:
-        rows = conn.execute(sql).fetchall()
+        try:
+            rows = conn.execute(sql.format(asm=cached_asm)).fetchall()
+        except Exception:
+            rows = conn.execute(sql.format(asm=live_asm)).fetchall()
     return [
         {
             "assembly_level": r[0],

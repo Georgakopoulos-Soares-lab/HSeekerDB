@@ -513,7 +513,7 @@ export default function AdvancedSearch() {
   return (
     <div className="space-y-5">
       <div className="bg-blue-50 border border-blue-100 rounded-xl px-4 py-3 text-xs text-blue-700">
-        Search across 1.08B mirror-repeat sites using multiple filters. Leave fields blank to match all. The table preview is paginated — use <strong>Export all results</strong> for the complete filtered dataset.
+        Search across 622M mirror-repeat sites using multiple filters. Leave fields blank to match all. The table preview is paginated — use <strong>Export all results</strong> for the complete filtered dataset.
       </div>
 
       {/* Example queries */}
@@ -763,7 +763,7 @@ export default function AdvancedSearch() {
       {mutation.isPending && (
         <div className="flex items-center gap-3 text-sm text-gray-500 py-4">
           <div className="w-5 h-5 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin flex-shrink-0" />
-          Searching 1.08B sites…
+          Searching 622M sites…
         </div>
       )}
 
@@ -775,7 +775,7 @@ export default function AdvancedSearch() {
           </div>
           <p className="text-sm font-medium text-gray-600">Set filters or pick an example to begin</p>
           <p className="text-xs text-gray-400 max-w-sm">
-            Combine assembly, sequence, length, identity, and base-composition filters to narrow down the 1.08B mirror-repeat sites.
+            Combine assembly, sequence, length, identity, and base-composition filters to narrow down the 622M mirror-repeat sites.
           </p>
         </div>
       )}

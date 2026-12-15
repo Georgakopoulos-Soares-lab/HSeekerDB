@@ -456,6 +456,391 @@ def _sample_sequences(n: int = 6) -> list[dict]:
     } for s in items]
 
 
+class TestSearchIdentifierFilters:
+    """Accession / chromosome filters: single value uses `=`, never `IN (?)`.
+
+    DuckDB 0.10.x cannot zone-map-prune `IN (single_param)`, so a one-assembly
+    search became a full scan of ~620M rows and OOM-killed the container.
+    """
+
+    def test_where_single_accession_is_equality(self):
+        from backend.routers.search import _build_where
+        from backend.models.hdna import AdvancedSearchRequest
+        where, params, _ = _build_where(AdvancedSearchRequest(assembly_acc=PRIMARY_ASSEMBLY))
+        assert "h.assembly_acc = ?" in where and " IN " not in where
+        assert params == [PRIMARY_ASSEMBLY]
+
+    def test_where_single_list_entry_is_equality(self):
+        from backend.routers.search import _build_where
+        from backend.models.hdna import AdvancedSearchRequest
+        where, _, _ = _build_where(AdvancedSearchRequest(
+            assembly_accs=[PRIMARY_ASSEMBLY], seq_ids=[PRIMARY_SEQ_ID]))
+        assert "h.assembly_acc = ?" in where and "h.seq_id = ?" in where
+        assert " IN " not in where
+
+    def test_where_single_exclusion_is_inequality(self):
+        from backend.routers.search import _build_where
+        from backend.models.hdna import AdvancedSearchRequest
+        where, _, _ = _build_where(AdvancedSearchRequest(
+            assembly_accs_not=[HUMAN_ASSEMBLY], seq_ids_not=["x"]))
+        assert "h.assembly_acc <> ?" in where and "h.seq_id <> ?" in where
+
+    def test_multi_accession(self):
+        body = client.post("/api/v1/search/advanced",
+                           json={"assembly_accs": [PRIMARY_ASSEMBLY, HUMAN_ASSEMBLY]}).json()
+        assert body["returned"] == 12
+
+    def test_multi_accession_ignores_unknown(self):
+        body = client.post("/api/v1/search/advanced",
+                           json={"assembly_accs": [HUMAN_ASSEMBLY, "GCA_000000000.0"]}).json()
+        assert body["returned"] == 4
+        assert {s["assembly_acc"] for s in body["items"]} == {HUMAN_ASSEMBLY}
+
+    def test_single_accession_list_matches_scalar(self):
+        a = client.post("/api/v1/search/advanced", json={"assembly_acc": HUMAN_ASSEMBLY}).json()
+        b = client.post("/api/v1/search/advanced", json={"assembly_accs": [HUMAN_ASSEMBLY]}).json()
+        assert [s["id"] for s in a["items"]] == [s["id"] for s in b["items"]]
+
+    def test_exclude_one_and_many_accessions(self):
+        one = client.post("/api/v1/search/advanced", json={"assembly_accs_not": [HUMAN_ASSEMBLY]}).json()
+        assert one["returned"] == 8
+        assert all(s["assembly_acc"] == PRIMARY_ASSEMBLY for s in one["items"])
+        both = client.post("/api/v1/search/advanced",
+                           json={"assembly_accs_not": [HUMAN_ASSEMBLY, PRIMARY_ASSEMBLY]}).json()
+        assert both["returned"] == 0
+
+    def test_seq_id_single_multi_and_exclusion(self):
+        one = client.post("/api/v1/search/advanced", json={"seq_id": PRIMARY_SEQ_ID}).json()
+        assert one["returned"] == 6
+        two = client.post("/api/v1/search/advanced",
+                          json={"seq_ids": [PRIMARY_SEQ_ID, "NC_000001.11"]}).json()
+        assert two["returned"] == 10
+        excl = client.post("/api/v1/search/advanced", json={"seq_ids_not": [PRIMARY_SEQ_ID]}).json()
+        assert excl["returned"] == 6
+
+    def test_accession_combined_with_other_filters_and_cursor(self):
+        page1 = client.post("/api/v1/search/advanced",
+                            json={"assembly_acc": PRIMARY_ASSEMBLY, "limit": 5}).json()
+        assert page1["returned"] == 5 and page1["next_cursor"]
+        page2 = client.post("/api/v1/search/advanced",
+                            json={"assembly_acc": PRIMARY_ASSEMBLY, "limit": 5,
+                                  "cursor": page1["next_cursor"]}).json()
+        assert page2["returned"] == 3 and page2["next_cursor"] is None
+
+    def test_export_single_accession(self):
+        resp = client.post("/api/v1/search/export?fmt=bed", json={"assembly_acc": HUMAN_ASSEMBLY})
+        assert resp.status_code == 200
+        assert len([ln for ln in resp.text.splitlines() if ln and not ln.startswith(("#", "track", "browser"))]) == 4
+
+    def test_chromosomes_autocomplete_single_and_multi(self):
+        one = client.get(f"/api/v1/assemblies/chromosomes-autocomplete?assembly={PRIMARY_ASSEMBLY}").json()
+        assert set(one) == {"CM000812.6", "CM000813.6"}
+        two = client.get("/api/v1/assemblies/chromosomes-autocomplete"
+                         f"?assembly={PRIMARY_ASSEMBLY}&assembly={HUMAN_ASSEMBLY}").json()
+        assert set(two) == {"CM000812.6", "CM000813.6", "NC_000001.11"}
+        filtered = client.get("/api/v1/assemblies/chromosomes-autocomplete"
+                              f"?assembly={PRIMARY_ASSEMBLY}&q=813").json()
+        assert filtered == ["CM000813.6"]
+        # multi-assembly + q filter, and duplicate accessions collapse
+        both_q = client.get("/api/v1/assemblies/chromosomes-autocomplete"
+                            f"?assembly={PRIMARY_ASSEMBLY}&assembly={HUMAN_ASSEMBLY}&q=NC_").json()
+        assert both_q == ["NC_000001.11"]
+        dup = client.get("/api/v1/assemblies/chromosomes-autocomplete"
+                         f"?assembly={HUMAN_ASSEMBLY}&assembly={HUMAN_ASSEMBLY}").json()
+        assert dup == ["NC_000001.11"]
+
+
+class TestMultiAssemblyBranches:
+    """Several assemblies → one pruned `acc = ?` branch each, UNION ALL'd (the OR/IN
+    forms are not zone-map-pruned on DuckDB 0.10.x). Results must be identical to a
+    plain filter: same rows, globally ascending ids, correct keyset paging."""
+
+    BOTH = [PRIMARY_ASSEMBLY, HUMAN_ASSEMBLY]
+
+    def test_plan_one_equality_branch_per_assembly(self):
+        from backend.routers.search import _plan
+        from backend.models.hdna import AdvancedSearchRequest
+        branches = _plan(AdvancedSearchRequest(assembly_accs=self.BOTH, min_arm_length=1))
+        assert len(branches) == 2
+        for (where, params, _), acc in zip(branches, self.BOTH):
+            assert "h.assembly_acc = ?" in where and " OR " not in where and " IN " not in where
+            assert params[0] == acc
+
+    def test_plan_dedupes_and_single_branch_cases(self):
+        from backend.routers.search import _plan
+        from backend.models.hdna import AdvancedSearchRequest
+        assert len(_plan(AdvancedSearchRequest(assembly_accs=[HUMAN_ASSEMBLY, HUMAN_ASSEMBLY]))) == 1
+        assert len(_plan(AdvancedSearchRequest(assembly_acc=HUMAN_ASSEMBLY))) == 1
+        assert len(_plan(AdvancedSearchRequest(min_arm_length=1))) == 1
+
+    def test_plan_falls_back_to_or_above_branch_cap(self):
+        from backend.routers import search as srch
+        from backend.models.hdna import AdvancedSearchRequest
+        accs = [f"GCA_{i:09d}.1" for i in range(srch._MAX_ASSEMBLY_BRANCHES + 1)]
+        branches = srch._plan(AdvancedSearchRequest(assembly_accs=accs))
+        assert len(branches) == 1 and " OR " in branches[0][0]
+
+    def test_rows_ids_sorted_and_complete(self):
+        body = client.post("/api/v1/search/advanced", json={"assembly_accs": self.BOTH}).json()
+        ids = [s["id"] for s in body["items"]]
+        assert body["returned"] == 12 and ids == sorted(ids) and len(set(ids)) == 12
+
+    def test_duplicate_accessions_do_not_duplicate_rows(self):
+        body = client.post("/api/v1/search/advanced",
+                           json={"assembly_accs": [HUMAN_ASSEMBLY, HUMAN_ASSEMBLY]}).json()
+        assert body["returned"] == 4
+
+    def test_matches_unbranched_equivalent(self):
+        multi = client.post("/api/v1/search/advanced",
+                            json={"assembly_accs": self.BOTH, "is_perfect": True}).json()
+        ref = client.post("/api/v1/search/advanced", json={"is_perfect": True}).json()
+        assert [s["id"] for s in multi["items"]] == [s["id"] for s in ref["items"]]
+
+    def test_keyset_paging_walks_every_row_once(self):
+        seen, cursor = [], None
+        for _ in range(10):
+            body = client.post("/api/v1/search/advanced",
+                               json={"assembly_accs": self.BOTH, "limit": 5, **({"cursor": cursor} if cursor else {})}).json()
+            seen += [s["id"] for s in body["items"]]
+            cursor = body["next_cursor"]
+            if cursor is None:
+                break
+        assert len(seen) == 12 and seen == sorted(seen) and len(set(seen)) == 12
+
+    def test_branches_combine_with_other_filters_and_taxonomy(self):
+        body = client.post("/api/v1/search/advanced", json={
+            "assembly_accs": self.BOTH, "min_arm_length": 12,
+            "taxonomy": [{"rank": "order", "value": "Primates", "negate": True}]}).json()
+        assert body["returned"] == 3
+        assert {s["assembly_acc"] for s in body["items"]} == {PRIMARY_ASSEMBLY}
+
+    def test_branches_with_multi_seq_ids(self):
+        body = client.post("/api/v1/search/advanced", json={
+            "assembly_accs": self.BOTH, "seq_ids": [PRIMARY_SEQ_ID, "NC_000001.11"]}).json()
+        assert body["returned"] == 10
+
+    def test_export_multi_assembly_has_each_row_once(self):
+        resp = client.post("/api/v1/search/export?fmt=tsv", json={"assembly_accs": self.BOTH})
+        assert resp.status_code == 200
+        data_lines = [ln for ln in resp.text.splitlines() if ln and not ln.startswith("#")]
+        # header row + 12 sites
+        assert len(data_lines) == 13
+
+    def test_export_multi_gz_matches_plain(self):
+        import gzip
+        plain = client.post("/api/v1/search/export?fmt=bed", json={"assembly_accs": self.BOTH}).text
+        gz = gzip.decompress(client.post("/api/v1/search/export?fmt=bed&gz=true",
+                                         json={"assembly_accs": self.BOTH}).content).decode()
+        assert plain == gz
+
+
+class TestArmLengthCap:
+    """arm_length reaches ~2000 bp in the current dataset (was capped at 1000)."""
+
+    def test_advanced_max_arm_above_1000_accepted(self):
+        resp = client.post("/api/v1/search/advanced", json={"max_arm_length": 2500})
+        assert resp.status_code == 200 and resp.json()["returned"] == 12
+
+    def test_regions_max_arm_above_1000_accepted(self):
+        resp = client.get(f"/api/v1/regions/?assembly={PRIMARY_ASSEMBLY}&max_arm=2500")
+        assert resp.status_code == 200 and resp.json()["returned"] == 8
+
+    def test_max_arm_still_bounded(self):
+        assert client.post("/api/v1/search/advanced", json={"max_arm_length": 70000}).status_code == 422
+
+
+class TestMotifFrequencyGuard:
+    """Unscoped motif ranking is refused on a large dataset (would need ~2 GB+ of
+    hash-aggregate state and tie up the server); scoped and small-DB use still work."""
+
+    def test_unscoped_allowed_on_small_db(self):
+        assert client.get("/api/v1/sequences/motif-frequency?top_n=5").status_code == 200
+
+    def test_unscoped_refused_on_large_dataset(self, monkeypatch):
+        import backend.routers.sequences as seq
+        monkeypatch.setattr(seq, "_approx_total_rows", lambda conn: 622_480_159)
+        resp = client.get("/api/v1/sequences/motif-frequency")
+        assert resp.status_code == 400
+        assert "assembly" in resp.json()["detail"]
+
+    def test_scoped_still_works_on_large_dataset(self, monkeypatch):
+        import backend.routers.sequences as seq
+        monkeypatch.setattr(seq, "_approx_total_rows", lambda conn: 622_480_159)
+        resp = client.get(f"/api/v1/sequences/motif-frequency?assembly={PRIMARY_ASSEMBLY}&top_n=5")
+        assert resp.status_code == 200
+
+    def test_missing_cache_table_falls_back_to_catalog_size(self):
+        import backend.routers.sequences as seq
+        from backend.db import query_ctx
+        with query_ctx() as conn:     # test DB has no global_stats_cache
+            assert seq._approx_total_rows(conn) == 12   # guard stays closed on big DBs
+
+
+class TestOrphanMetadata:
+    """assembly_metadata rows with no sites (left over after a dataset refresh)
+    must not inflate taxonomy / coverage / level counts or offer empty taxa."""
+
+    ORPHAN = "GCA_999999999.1"
+
+    def test_tree_excludes_orphan_domain(self):
+        tree = client.get("/api/v1/assemblies/taxonomy/tree?rebuild=1").json()
+        assert tree["assembly_count"] == 2
+        assert "Archaea" not in {c["name"] for c in tree["children"]}
+
+    def test_summary_and_hierarchy_exclude_orphan(self):
+        summ = client.get("/api/v1/assemblies/taxonomy/summary?rank=domain").json()
+        assert {r["taxon"] for r in summ} == {"Eukaryota"}
+        assert sum(r["assembly_count"] for r in summ) == 2
+        hier = client.get("/api/v1/assemblies/taxonomy/hierarchy?parent=domain&child=phylum").json()
+        assert "Orphanophyta" not in {r["child"] for r in hier}
+
+    def test_values_exclude_orphan_taxa(self):
+        assert "Archaea" not in client.get("/api/v1/assemblies/taxonomy/values?rank=domain").json()
+        assert "Orphanus" not in client.get("/api/v1/assemblies/taxonomy/values?rank=genus").json()
+
+    def test_levels_exclude_orphan(self):
+        levels = {r["assembly_level"]: r["count"] for r in client.get("/api/v1/assemblies/levels").json()}
+        assert levels == {"Chromosome": 2}
+
+    def test_coverage_excludes_orphan(self):
+        rows = client.get("/api/v1/stats/coverage").json()
+        assert {r["domain"] for r in rows} == {"Eukaryota"}
+        assert sum(r["assembly_count"] for r in rows) == 2
+
+    def test_orphan_not_in_listing_or_search(self):
+        accs = {i["accession"] for i in client.get("/api/v1/assemblies/?limit=100").json()}
+        assert self.ORPHAN not in accs
+
+    def test_orphan_not_offered_by_autocomplete(self):
+        hits = client.get("/api/v1/assemblies/autocomplete?q=Orphanus").json()
+        assert self.ORPHAN not in {h["accession"] for h in hits}
+        hits = client.get("/api/v1/assemblies/autocomplete?q=GCA_").json()
+        assert {h["accession"] for h in hits} == {PRIMARY_ASSEMBLY, HUMAN_ASSEMBLY}
+
+
+class TestBlankIdentifierFilters:
+    """Blank list entries are dropped by _build_where, so they must not count as
+    the one required filter (else `[""]` unlocks a whole-table export)."""
+
+    def test_blank_assembly_list_is_not_a_filter(self):
+        for body in ({"assembly_accs": [""]}, {"seq_ids": [""]},
+                     {"assembly_accs_not": [""]}, {"seq_ids_not": ["", ""]}):
+            assert client.post("/api/v1/search/advanced", json=body).status_code == 400
+            assert client.post("/api/v1/search/export?fmt=bed", json=body).status_code == 400
+
+    def test_blank_entry_alongside_real_one_still_filters(self):
+        body = client.post("/api/v1/search/advanced",
+                           json={"assembly_accs": ["", HUMAN_ASSEMBLY]}).json()
+        assert body["returned"] == 4
+
+
+class TestExportCursorIsolation:
+    """The export must not share its result with the thread-local connection:
+    another query on that connection mid-stream must not hijack the download."""
+
+    def test_interleaved_query_does_not_clobber_export(self):
+        from backend.db import get_conn
+        from backend.export_utils import stream_export
+        from backend.routers.regions import _SITE_SELECT
+        gen = stream_export(get_conn, f"{_SITE_SELECT} ORDER BY h.id", [], "tsv", False, 2)
+        chunks = [next(gen), next(gen)]           # header + first 2 rows
+        get_conn().execute("SELECT 42").fetchall()  # another request on this thread
+        chunks += list(gen)
+        rows = [ln for ln in b"".join(chunks).decode().splitlines() if ln and not ln.startswith("#")]
+        assert len(rows) == 13                     # header row + all 12 sites
+
+
+class TestTaxonomyPagingWithAssemblies:
+    """Taxonomy filter + assemblies: the taxonomy is resolved to the assemblies first
+    (no per-row metadata join, which loses scan order); paging must walk every row once."""
+
+    def test_keyset_paging_with_taxonomy_join(self):
+        for accs in ([PRIMARY_ASSEMBLY], [PRIMARY_ASSEMBLY, HUMAN_ASSEMBLY]):
+            seen, cursor = [], None
+            for _ in range(10):
+                body = client.post("/api/v1/search/advanced", json={
+                    "assembly_accs": accs, "limit": 3,
+                    "taxonomy": [{"rank": "domain", "value": "Eukaryota"}],
+                    **({"cursor": cursor} if cursor else {})}).json()
+                seen += [s["id"] for s in body["items"]]
+                cursor = body["next_cursor"]
+                if cursor is None:
+                    break
+            expected = 8 if len(accs) == 1 else 12
+            assert len(seen) == expected and seen == sorted(seen) and len(set(seen)) == expected
+
+
+class TestTaxonomyResolution:
+    """Taxonomy filters are applied per assembly (against assembly_metadata) before the
+    site scan, so pruned branches never carry the metadata join."""
+
+    def _plan(self, **kw):
+        from backend.routers.search import _plan
+        from backend.models.hdna import AdvancedSearchRequest
+        return _plan(AdvancedSearchRequest(**kw))
+
+    def test_named_assemblies_filtered_without_join(self):
+        branches = self._plan(assembly_accs=[PRIMARY_ASSEMBLY, HUMAN_ASSEMBLY],
+                              taxonomy=[{"rank": "species", "value": "Homo sapiens"}])
+        assert len(branches) == 1
+        where, params, join = branches[0]
+        assert not join and "m." not in where and params[0] == HUMAN_ASSEMBLY
+
+    def test_negated_taxonomy_keeps_other_assemblies(self):
+        branches = self._plan(assembly_accs=[PRIMARY_ASSEMBLY, HUMAN_ASSEMBLY],
+                              taxonomy=[{"rank": "order", "value": "Primates", "negate": True}])
+        assert [b[1][0] for b in branches] == [PRIMARY_ASSEMBLY] and not branches[0][2]
+
+    def test_taxonomy_only_narrow_becomes_branches(self):
+        branches = self._plan(taxonomy=[{"rank": "domain", "value": "Eukaryota"}])
+        assert len(branches) == 2 and not any(j for _, _, j in branches)
+        assert sorted(b[1][0] for b in branches) == sorted([PRIMARY_ASSEMBLY, HUMAN_ASSEMBLY])
+
+    def test_taxonomy_only_broad_keeps_join(self, monkeypatch):
+        from backend.routers import search as srch
+        monkeypatch.setattr(srch, "_MAX_ASSEMBLY_BRANCHES", 1)
+        branches = self._plan(taxonomy=[{"rank": "domain", "value": "Eukaryota"}])
+        assert len(branches) == 1 and branches[0][2] and "m.domain = ?" in branches[0][0]
+
+    def test_no_matching_assembly_returns_empty(self):
+        for body in ({"assembly_accs": [PRIMARY_ASSEMBLY],
+                      "taxonomy": [{"rank": "species", "value": "Homo sapiens"}]},
+                     {"taxonomy": [{"rank": "domain", "value": "Archaea"}]}):   # orphan only
+            r = client.post("/api/v1/search/advanced", json=body)
+            assert r.status_code == 200 and r.json() == {"items": [], "next_cursor": None, "returned": 0}
+            e = client.post("/api/v1/search/export?fmt=tsv", json=body)
+            assert e.status_code == 200
+            assert [ln for ln in e.text.splitlines() if ln and not ln.startswith("#")][1:] == []
+
+
+class TestTaxonomyOnlyPaging:
+    """Taxonomy filter with no assembly. Narrow taxa resolve to pruned branches; broad
+    ones keep the join, whose LIMIT can return any limit+1 matches, so the page is
+    re-read bounded by their max id and ordered. Either way paging must walk exactly
+    the matching rows, once each, in id order."""
+
+    @pytest.mark.parametrize("cap", [64, 1])     # 1 forces the join + second pass
+    def test_keyset_paging_taxonomy_only(self, monkeypatch, cap):
+        from backend.routers import search as srch
+        monkeypatch.setattr(srch, "_MAX_ASSEMBLY_BRANCHES", cap)
+        for tax, expected in (
+            ([{"rank": "domain", "value": "Eukaryota"}], 12),
+            ([{"rank": "species", "value": "Homo sapiens"}], 4),
+            ([{"rank": "domain", "value": "Eukaryota"},
+              {"rank": "species", "value": "Homo sapiens", "negate": True}], 8),
+        ):
+            for limit in (1, 3, 5):
+                seen, cursor = [], None
+                for _ in range(20):
+                    body = client.post("/api/v1/search/advanced", json={
+                        "taxonomy": tax, "limit": limit,
+                        **({"cursor": cursor} if cursor else {})}).json()
+                    seen += [s["id"] for s in body["items"]]
+                    cursor = body["next_cursor"]
+                    if cursor is None:
+                        break
+                assert seen == sorted(set(seen)) and len(seen) == expected, (tax, limit, seen)
+
 class TestScoring:
     def test_tools_listed(self):
         tools = client.get("/api/v1/scoring/tools").json()

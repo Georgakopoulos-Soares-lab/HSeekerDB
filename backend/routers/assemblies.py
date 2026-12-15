@@ -4,7 +4,11 @@ backend/routers/assemblies.py
 Endpoints for assembly metadata and per-assembly analytics.
 
 `assembly_metadata` is a separate table populated by pipeline/enrich_metadata.py.
-All queries LEFT JOIN it so endpoints work even before enrichment completes.
+Per-assembly queries LEFT JOIN it so endpoints work even before enrichment
+completes. Taxonomy aggregates (tree, summary, hierarchy, levels, values) INNER
+JOIN `assembly_stats_cache`: after a dataset refresh `assembly_metadata` can keep
+rows for assemblies that have no sites in the current data, and those must not
+inflate assembly counts or offer taxa that return nothing.
 """
 from __future__ import annotations
 import json
@@ -13,6 +17,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
 
 from backend.db import query_ctx
+from backend.routers.search import _MAX_ASSEMBLY_BRANCHES, _match_any
 from backend.models.assembly import (
     AssemblyMetadata, AssemblyListItem, ChromosomeDetail, TaxonSummary, TaxonHierarchyRow,
 )
@@ -172,6 +177,7 @@ def taxonomy_values(
         rows = conn.execute(f"""
             SELECT DISTINCT {_qrank(rank)} AS taxon
             FROM assembly_metadata m
+            JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
             WHERE {' AND '.join(where)}
             ORDER BY taxon
             LIMIT ?
@@ -213,7 +219,7 @@ def taxonomy_summary(
                    COALESCE(SUM(s.total_sites), 0)::BIGINT AS total_sites,
                    COALESCE(SUM(s.perfect_sites), 0)::BIGINT AS perfect_sites
             FROM assembly_metadata m
-            LEFT JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
+            JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
             WHERE {' AND '.join(where)}
             GROUP BY taxon
             ORDER BY assembly_count DESC
@@ -234,10 +240,11 @@ def assembly_levels():
             return []
         try:
             rows = conn.execute("""
-                SELECT assembly_level, COUNT(*) AS cnt
-                FROM assembly_metadata
-                WHERE assembly_level IS NOT NULL
-                GROUP BY assembly_level
+                SELECT m.assembly_level, COUNT(*) AS cnt
+                FROM assembly_metadata m
+                JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
+                WHERE m.assembly_level IS NOT NULL
+                GROUP BY m.assembly_level
                 ORDER BY cnt DESC
             """).fetchall()
             return [{"assembly_level": r[0], "count": r[1]} for r in rows]
@@ -263,13 +270,15 @@ def assembly_autocomplete(
             ).fetchall()
             return [{"accession": r[0], "organism_name": r[1]} for r in rows]
         # Rank exact prefix matches first, then substring; bigger genomes first.
+        # INNER JOIN the stats cache: orphan metadata rows (no sites) would 404.
         rows = conn.execute(
             """
-            SELECT accession, organism_name
-            FROM assembly_metadata
-            WHERE accession ILIKE ? OR organism_name ILIKE ?
-            ORDER BY (accession ILIKE ? OR organism_name ILIKE ?) DESC,
-                     total_length DESC NULLS LAST
+            SELECT m.accession, m.organism_name
+            FROM assembly_metadata m
+            JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
+            WHERE m.accession ILIKE ? OR m.organism_name ILIKE ?
+            ORDER BY (m.accession ILIKE ? OR m.organism_name ILIKE ?) DESC,
+                     m.total_length DESC NULLS LAST
             LIMIT ?
             """,
             [like, like, pre, pre, limit],
@@ -286,23 +295,26 @@ def chromosome_autocomplete(
     """Distinct seq_ids (chromosomes) for the given assemblies — scoped typeahead.
 
     Requires at least one assembly so the scan stays on the assembly-clustered
-    partition (a global distinct seq_id over 1.08B rows would be slow).
+    partition (a global distinct seq_id over ~620M rows would be slow).
     """
-    accs = [a for a in assembly if a]
+    accs = list(dict.fromkeys(a for a in assembly if a))   # de-duplicated, request order
     if not accs:
         return []
-    where = [f"assembly_acc IN ({', '.join('?' for _ in accs)})"]
-    params: list = list(accs)
-    if q:
-        where.append("seq_id ILIKE ?")
-        params.append(f"%{q}%")
+    like = " AND seq_id ILIKE ?" if q else ""
+    qparams = [f"%{q}%"] if q else []
+    # `= ?` (not `IN (?)` / OR) so DuckDB 0.10.x can zone-map prune: one pruned branch
+    # per assembly, UNION ALL'd (see backend/routers/search.py::_plan for the numbers).
+    if 2 <= len(accs) <= _MAX_ASSEMBLY_BRANCHES:
+        inner = " UNION ALL ".join(
+            f"SELECT seq_id FROM hdna_sites WHERE assembly_acc = ?{like}" for _ in accs
+        )
+        params: list = [v for a in accs for v in (a, *qparams)]
+    else:
+        pred, params = _match_any("assembly_acc", accs)
+        inner = f"SELECT seq_id FROM hdna_sites WHERE {pred}{like}"
+        params = [*params, *qparams]
     params.append(limit)
-    sql = f"""
-        SELECT DISTINCT seq_id FROM hdna_sites
-        WHERE {' AND '.join(where)}
-        ORDER BY seq_id
-        LIMIT ?
-    """
+    sql = f"SELECT DISTINCT seq_id FROM ({inner}) ORDER BY seq_id LIMIT ?"
     with query_ctx() as conn:
         rows = conn.execute(sql, params).fetchall()
     return [r[0] for r in rows]
@@ -328,7 +340,7 @@ def taxonomy_hierarchy(
                    COALESCE(SUM(s.total_sites), 0)::BIGINT AS total_sites,
                    COALESCE(SUM(s.perfect_sites), 0)::BIGINT AS perfect_sites
             FROM assembly_metadata m
-            LEFT JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
+            JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
             WHERE {_qrank(parent)} IS NOT NULL AND {_qrank(child)} IS NOT NULL
             GROUP BY parent, child
             ORDER BY total_sites DESC
@@ -363,7 +375,7 @@ def _build_taxonomy_tree() -> dict:
                COALESCE(SUM(s.total_sites), 0)::BIGINT AS ts,
                COALESCE(SUM(s.perfect_sites), 0)::BIGINT AS ps
         FROM assembly_metadata m
-        LEFT JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
+        JOIN assembly_stats_cache s ON s.assembly_acc = m.accession
         WHERE m.domain IS NOT NULL
         GROUP BY {cols}
     """

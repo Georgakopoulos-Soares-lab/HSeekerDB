@@ -41,7 +41,7 @@ def list_sites(
     end: Optional[int] = Query(None, ge=0),
     is_perfect: Optional[bool] = Query(None),
     min_arm: Optional[int] = Query(None, ge=1),
-    max_arm: Optional[int] = Query(None, le=1000),
+    max_arm: Optional[int] = Query(None, le=65535),
     min_ga: Optional[float] = Query(None, ge=0.0, le=100.0),
     max_ga: Optional[float] = Query(None, ge=0.0, le=100.0),
     min_ct: Optional[float] = Query(None, ge=0.0, le=100.0),

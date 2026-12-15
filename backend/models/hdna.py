@@ -125,7 +125,7 @@ class TaxonomyFilter(BaseModel):
 class AdvancedSearchRequest(BaseModel):
     assembly_acc: Optional[str] = None
     seq_id: Optional[str] = None
-    # Multi-value variants — OR-chained (assembly_acc IN (...), seq_id IN (...)).
+    # Multi-value variants — OR-chained equalities on assembly_acc / seq_id.
     assembly_accs: Optional[list[str]] = None
     seq_ids: Optional[list[str]] = None
     # Exclusion variants — NOT IN (...).
@@ -136,7 +136,7 @@ class AdvancedSearchRequest(BaseModel):
     end: Optional[int] = Field(None, ge=0)
     is_perfect: Optional[bool] = None
     min_arm_length: Optional[int] = Field(None, ge=1)
-    max_arm_length: Optional[int] = Field(None, le=1000)
+    max_arm_length: Optional[int] = Field(None, le=65535)  # arm_length is USMALLINT; data reaches 2000 bp
     min_spacer_length: Optional[int] = Field(None, ge=0)
     max_spacer_length: Optional[int] = Field(None, le=10)
     min_ga_pct: Optional[float] = Field(None, ge=0.0, le=100.0)

@@ -129,12 +129,52 @@ def _build_fielded_where(
     return where, params
 
 
+# A dataset-wide motif ranking GROUPs BY every arm string (2 x rows, tens of millions
+# of distinct values on the full dataset) — far beyond a small container's memory and
+# a trivial way for any visitor to tie up the server. Above this size, require `assembly`.
+_MAX_UNSCOPED_ROWS = 50_000_000
+
+
+def _approx_total_rows(conn) -> Optional[int]:
+    """Total site count: the 1-row global_stats_cache, else DuckDB's table-size
+    estimate from the catalog (both O(1)). Falling back instead of returning None
+    keeps the guard closed on a DB whose caches are missing or not built yet."""
+    for sql in (
+        "SELECT total_sites FROM global_stats_cache LIMIT 1",
+        "SELECT estimated_size FROM duckdb_tables() "
+        "WHERE table_name = 'hdna_sites' AND schema_name = 'main' "
+        "AND database_name = current_database()",
+    ):
+        try:
+            row = conn.execute(sql).fetchone()
+        except Exception:
+            continue
+        if row and row[0] is not None:
+            return int(row[0])
+    return None
+
+
 @router.get("/motif-frequency", response_model=list[MotifFrequency])
 def motif_frequency(
-    assembly: Optional[str] = Query(None),
+    assembly: Optional[str] = Query(None, description="Assembly accession. Required on large datasets."),
     top_n: int = Query(50, ge=1, le=200),
 ):
-    """Return the top-N most frequent arm sequences (across both arms)."""
+    """Return the top-N most frequent arm sequences (across both arms).
+
+    On a large dataset (> 50M sites) an `assembly` is required: ranking every arm in
+    the database is not computable within this server's memory.
+    """
+    if not assembly:
+        with query_ctx() as conn:
+            total = _approx_total_rows(conn)
+        if total is not None and total > _MAX_UNSCOPED_ROWS:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"A dataset-wide motif ranking over {total:,} sites is not supported; "
+                    "pass `assembly=<accession>` to rank motifs within one assembly."
+                ),
+            )
     asm = ""
     params: list = []
     if assembly:
@@ -225,7 +265,7 @@ def search_motif(
         where.append("id > ?")
         params.append(cursor)
 
-    # No ORDER BY: a global top-N sort over 1.08B rows forces a full materialize
+    # No ORDER BY: a global top-N sort over ~620M rows forces a full materialize
     # (~84s even with LIMIT). Without it, DuckDB streams the scan and stops once
     # `limit+1` matches arrive (~0.2s for common motifs). `id` is monotonic with
     # storage order, so the scan yields ascending ids; we sort the small page

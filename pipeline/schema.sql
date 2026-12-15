@@ -1,5 +1,13 @@
 -- =============================================================
--- HDNAdb DuckDB Schema
+-- HDNAdb DuckDB Schema  —  *** LEGACY (pre-June-2026 model) ***
+--
+-- This is the OLD is_hdna / arm_sequence / ga_proportion schema. It is kept only
+-- because the legacy `pipeline/ingest.py` still loads it. It does NOT describe the
+-- deployed database. The current schema (left_arm/right_arm, is_perfect,
+-- mirror_identity, ga_pct/ct_pct, UINTEGER ids, taxonomy columns, cache tables)
+-- is documented in `pipeline/schema_current.sql` and built by
+-- `pipeline/ingest_hdna_2026.py`.
+--
 -- Run via: duckdb data/db/hdnadb.duckdb < pipeline/schema.sql
 -- =============================================================
 
