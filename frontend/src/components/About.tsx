@@ -102,7 +102,8 @@ export default function About() {
           <strong>left and right arms</strong>, an optional <strong>spacer</strong>, the full site
           sequence, arm/total lengths, base composition (<strong>GA%</strong> purine and{' '}
           <strong>CT%</strong> pyrimidine), and a <strong>mirror identity</strong> score (90–100%).
-          Sites with 100% identity are flagged as <strong>perfect repeats</strong>
+          Sites that are exact mirror repeats (100% identity) and entirely purine or pyrimidine are flagged as{' '}
+          <strong>perfect repeats</strong>
           {stats && <> — {nf(stats.perfect_sites)} of {nf(stats.total_sites)} sites.</>}
         </p>
         <ul className="text-sm leading-relaxed list-disc list-inside space-y-1.5">
@@ -153,8 +154,8 @@ export default function About() {
             <h3 className="text-lg font-semibold text-gray-800">Coverage statistics</h3>
           </div>
           <p className="text-sm leading-relaxed mb-3">
-            Database content by domain of life — assemblies, mirror-repeat sites, perfect
-            (100%-identity) repeats, and mean arm length.
+            Database content by domain of life — assemblies, mirror-repeat sites, perfect repeats
+            (exact mirror, 100% purine or pyrimidine), and mean arm length.
           </p>
           <div className="overflow-x-auto rounded-xl border border-gray-200">
             <table className="w-full text-sm">

@@ -8,7 +8,6 @@ import type {
   DomainCoverage,
   SpacerLengthBin,
   ProportionBin,
-  MotifFrequency,
   AssemblyListItem,
   TaxonSummary,
   TaxonHierarchyRow,
@@ -21,7 +20,6 @@ import type {
   AdvancedSearchRequest,
   MotifSearchParams,
   AssemblyHint,
-  PWMPosition,
   AssemblyLevelStat,
   ScoringTool,
   AnnotateRequest,
@@ -153,14 +151,6 @@ export const fetchChromosomeProfile = (assembly: string) =>
   api.get<ChromosomeSummary[]>('/stats/chromosome-profile', { params: { assembly } }).then((r) => r.data)
 
 // ── Sequences ─────────────────────────────────────────────────────────────────
-export const fetchMotifFrequency = (top_n = 20) =>
-  api.get<MotifFrequency[]>('/sequences/motif-frequency', { params: { top_n } }).then((r) => r.data)
-
-export const fetchMotifLogo = (arm_length: number, perfect_only = false, max_seqs = 10_000) =>
-  api
-    .get<PWMPosition[]>('/sequences/motif-logo', { params: { arm_length, perfect_only, max_seqs } })
-    .then((r) => r.data)
-
 export const searchMotif = (params: MotifSearchParams) =>
   api
     .get<PaginatedSites>('/sequences/search-motif', { params: cleanParams(params) })

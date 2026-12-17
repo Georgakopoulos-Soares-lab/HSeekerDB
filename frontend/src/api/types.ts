@@ -79,14 +79,6 @@ export interface ProportionBin {
   count: number
 }
 
-export interface MotifFrequency {
-  arm_sequence: string
-  count: number
-  perfect_count: number
-  avg_ga_pct: number
-  avg_ct_pct: number
-}
-
 export interface AssemblyLevel {
   level: string | null
   count: number
@@ -255,15 +247,6 @@ export interface MotifSearchParams {
   max_gc?: number
   cursor?: number
   limit?: number
-}
-
-export interface PWMPosition {
-  pos: number
-  a: number
-  c: number
-  g: number
-  t: number
-  bits: number
 }
 
 // ── Sequence scoring / annotation ───────────────────────────────────────────

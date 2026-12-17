@@ -67,7 +67,7 @@ Current DDL: [`pipeline/schema_current.sql`](pipeline/schema_current.sql) (gener
 | `total_length` | USMALLINT | Total site length |
 | `ga_pct` / `ct_pct` | FLOAT | Composition, **0–100** |
 | `mirror_identity` | FLOAT | % identity between arms |
-| `is_perfect` | BOOLEAN | 100%-identity mirror repeat (12,687 rows) |
+| `is_perfect` | BOOLEAN | Exact mirror (identity 100) **and** 100% purine or pyrimidine (12,687 rows). Not the same as identity 100 (11.6M rows). |
 
 ### Other tables
 - `assembly_metadata` — 195,246 rows: NCBI metadata + 8 taxonomic ranks (`domain`…`species`; `class`/`order` are reserved → quote). **Contains ~21.7K assemblies with no sites in the current data (orphans).**
@@ -176,7 +176,7 @@ All fields that can be NULL → `Optional[T] = None`. Use `from __future__ impor
 | GET | `/stats/by-assembly-level` · `/chromosome-profile` · `/enrichment-progress` | Level breakdown / per-chromosome profile / enrichment status |
 | GET | `/sequences/motif-frequency` | Top-N arm motifs (`assembly` is required when the dataset is > 50M sites; not called by the UI) |
 | GET | `/sequences/search-motif` · `/search-motif/export` | Substring/regex motif search (cursor-paginated) / streamed export |
-| GET | `/sequences/motif-logo` | PWM for the sequence logo |
+| GET | `/sequences/motif-logo` | PWM for a sequence logo (not called by the UI) |
 | POST | `/search/advanced` | Multi-field search (body: `AdvancedSearchRequest`; ≥1 filter required) |
 | POST | `/search/export` | Stream filtered export; `fmt` (tsv/bed/bed6/fasta/gff3), `gz` (bool) |
 | GET | `/scoring/tools` · POST `/scoring/annotate` | Triplex scoring tools / annotate a page of sequences |
@@ -186,7 +186,7 @@ All fields that can be NULL → `Optional[T] = None`. Use `from __future__ impor
 
 ## Frontend Conventions
 
-**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4 (`@tailwindcss/vite`), TanStack Query v5, Recharts, D3, lucide-react, axios
+**Stack:** React 19, TypeScript, Vite, Tailwind CSS v4 (`@tailwindcss/vite`), TanStack Query v5, Recharts, lucide-react, axios
 
 **Dev proxy:** `vite.config.ts` proxies `/api` → `http://127.0.0.1:8000` in dev mode.
 
@@ -202,16 +202,16 @@ Add new fetchers to `queries.ts`, new types to `types.ts`.
 
 **Active tabs / pages (defined in `App.tsx`):**
 - `stats` → `StatsDashboard.tsx` — global stat cards, arm-length histogram, spacer distribution, KS test cards
-- `assembly` → `AssemblyProfile.tsx` — assembly search/table, metadata grid, chromosome density heatmap sub-tab, site rows sub-tab
-- `sequences` → `SequenceAnalyzer.tsx` — motif frequency chart, sequence logo (PWM), motif substring search
-- `search` → `AdvancedSearch.tsx` — 12-field form, cursor-paginated results
-- `export` → `DataExport.tsx` — format selector (TSV/BED/BED6/FASTA/GFF3), gz checkbox, streaming download
-- `about` → `About.tsx` — project/lab info
+- `assembly` → `AssemblyProfile.tsx` — assembly search/table, metadata grid, per-chromosome summary, site rows
+- `sequences` → `SequenceAnalyzer.tsx` — sequence search (contains / starts with / ends with / regex, NOT) on arms, spacer, full sequence; motif presets
+- `search` → `AdvancedSearch.tsx` — multi-field form, cursor-paginated results, export (TSV/BED/BED6/FASTA/GFF3, gz) and on-demand scoring
+- `about` → `About.tsx` — project/lab info, coverage table
+- `changelog` → `Changelog.tsx` — release history and data provenance
 - `policy` → `PrivacyPolicy.tsx` — privacy policy + CC BY-SA 4.0 license
 
 **Styling:** Tailwind utility classes only — no inline styles, no CSS modules. Accent: `indigo-600`.
 
-**Charts:** Recharts (`ResponsiveContainer` wrapping) for standard charts. D3 for custom layouts (sequence logo SVG, heatmaps).
+**Charts:** Recharts (`ResponsiveContainer` wrapping). There is no D3, sequence logo or density heatmap in the current UI.
 
 **Error/loading UI pattern:**
 ```tsx
@@ -231,11 +231,9 @@ const { data, isLoading, isError, refetch } = useQuery({
 
 ## Frontend Component Key Facts
 
-**`AssemblyProfile.tsx`** — most complex component. Has sub-tabs for metadata, sequences (paginated sites with 9 filter types), and density heatmap. Assembly search via combobox, table + chart toggle.
+**`AssemblyProfile.tsx`** — most complex component. Sub-tabs for metadata and sequences (paginated sites with 9 filter types). Assembly search via combobox, table + chart toggle.
 
-**`DensityHeatmap.tsx`** — inside Assembly Browser. Tile heatmap (color gradient) + Manhattan area chart + per-chromosome overview bar chart. Window sizes: 1 kb / 100 kb / 1 Mb.
-
-**`SequenceAnalyzer.tsx`** — custom SVG sequence logo using PWM (Shannon IC, 0–2 bits). Arm-length selector (3–30 bp). Motif search with cursor pagination.
+**`SequenceAnalyzer.tsx`** — sequence search with field-specific modes, motif presets (`MotifPresets.tsx`, `data/motifs.ts`), cursor pagination.
 
 **`FilterBar.tsx`** / **`ResultsToolbar.tsx`** — reusable filter/results UI pieces.
 

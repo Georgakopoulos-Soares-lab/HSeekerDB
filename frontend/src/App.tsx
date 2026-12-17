@@ -28,8 +28,8 @@ type Tab = {
 
 const TABS: Tab[] = [
   { id: 'stats',      label: 'Visualizations',      shortLabel: 'Visualizations', icon: <BarChart2 size={16} />,    description: 'Overview statistics, distributions, and base composition across all sites', component: <StatsDashboard /> },
-  { id: 'assembly',   label: 'Assembly Browser',    shortLabel: 'Assemblies',  icon: <Globe size={16} />,        description: 'Browse assembly metadata, summaries, H-DNA site rows, and chromosome-level density heatmaps', component: <AssemblyProfile /> },
-  { id: 'sequences',  label: 'Sequence Analyzer',   shortLabel: 'Sequences',   icon: <Dna size={16} />,          description: 'Top motifs by H-DNA fraction and substring search',          component: <SequenceAnalyzer /> },
+  { id: 'assembly',   label: 'Assembly Browser',    shortLabel: 'Assemblies',  icon: <Globe size={16} />,        description: 'Browse assembly metadata, per-chromosome summaries, and H-DNA site rows', component: <AssemblyProfile /> },
+  { id: 'sequences',  label: 'Sequence Analyzer',   shortLabel: 'Sequences',   icon: <Dna size={16} />,          description: 'Search sites by arm, spacer, or full-sequence content',          component: <SequenceAnalyzer /> },
   { id: 'search',     label: 'Advanced Search',     shortLabel: 'Search',      icon: <Search size={16} />,       description: 'Multi-field search with arm length, spacer, and proportion filters, plus full-result export', component: <AdvancedSearch /> },
   { id: 'about',      label: 'About',               shortLabel: 'About',       icon: <Info size={16} />,         description: 'About the HSeekerDB project and the Georgakopoulos-Soares Lab',  component: <About /> },
   { id: 'changelog',  label: 'Changelog',           shortLabel: 'Changelog',   icon: <History size={16} />,      description: 'Release history and data provenance',                        component: <Changelog /> },

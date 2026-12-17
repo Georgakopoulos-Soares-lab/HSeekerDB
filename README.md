@@ -158,7 +158,7 @@ Tests: `pytest` (from repo root) — 100 tests.
 |---|---|
 | Storage | DuckDB 0.10.3 (~26 GB OLAP file, gitignored) |
 | Backend | FastAPI + uvicorn, Python 3.11 |
-| Frontend | React 19 · TypeScript · Vite · Tailwind CSS v4 · TanStack Query v5 · Recharts · D3 |
+| Frontend | React 19 · TypeScript · Vite · Tailwind CSS v4 · TanStack Query v5 · Recharts |
 | Scoring | HSeeker (PyPI) · Triplexator (C++) · Bioconductor `triplex` (R) |
 | Deploy | Docker → Railway (volume-mounted DB downloaded at boot) |
 
@@ -177,7 +177,7 @@ Current DDL: [`pipeline/schema_current.sql`](pipeline/schema_current.sql) (gener
 
 Each site: `left_arm` / `right_arm`, optional `spacer_sequence`, `full_sequence`,
 `arm_length` / `total_length`, base composition `ga_pct` / `ct_pct` (0–100),
-`mirror_identity` (90–100), and `is_perfect` (100%-identity flag).
+`mirror_identity` (90–100), and `is_perfect` (exact mirror repeat that is also 100% purine or pyrimidine).
 
 **SQL rules:** quote `"start"`/`"end"`; use cursor pagination (`WHERE id > ? LIMIT N`),
 never `OFFSET` on hundreds of millions of rows; omit `ORDER BY` on full scans (streaming is ~1000× faster);
@@ -224,6 +224,6 @@ If you use HSeekerDB in your research, please cite:
 ## License
 
 - **Data & content:** [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) (NCBI/INSDC sources)
-- **Code:** MIT
+- **Code:** MIT — see [LICENSE](LICENSE)
 
 Developed and maintained by the [Georgakopoulos-Soares Lab](https://www.georgakopoulos-soares-lab.com/).
